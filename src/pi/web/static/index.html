@@ -16,23 +16,13 @@
         </p>
       </header>
       <main class="workspace">
-        <p id="loading-message" class="workspace-message">Conectando...</p>
-        <p id="system-message" class="workspace-message" hidden></p>
-        <section id="empty-state" class="empty-state" hidden>
-          <svg class="empty-icon" viewBox="0 0 48 48" aria-hidden="true">
-            <circle cx="24" cy="24" r="18"></circle>
-            <path d="M24 14v10"></path>
-            <path d="M18 32c1.8 2 4 3 6 3s4.2-1 6-3"></path>
-            <circle cx="24" cy="22" r="2"></circle>
-          </svg>
-          <h1 id="idle-headline">Listo para escuchar</h1>
-          <p id="idle-detail">Presioná el botón para hablar</p>
-          <p id="operator-message" class="operator-message" hidden></p>
-        </section>
-        <section id="activity-state" class="empty-state" hidden>
-          <h1 id="activity-headline"></h1>
-          <p id="activity-detail" hidden></p>
-        </section>
+        <nav class="section-nav" aria-label="Secciones de VoiceStock">
+          <button type="button" class="nav-button" data-view="operation-view" aria-controls="operation-view" aria-current="page">Operación</button>
+          <button type="button" class="nav-button" data-view="catalog-view" aria-controls="catalog-view">Catálogo</button>
+          <button type="button" class="nav-button" data-view="inventory-view" aria-controls="inventory-view">Inventario</button>
+          <button type="button" class="nav-button" data-view="movements-view" aria-controls="movements-view">Movimientos</button>
+        </nav>
+
         <section id="pending-card" class="operation-card" hidden aria-labelledby="confirmation-message">
           <p id="operation-notice" class="operation-notice" hidden></p>
           <p class="eyebrow">Operación pendiente</p>
@@ -70,6 +60,42 @@
             </button>
           </div>
         </section>
+
+        <div class="views">
+          <section id="operation-view" class="view-panel" aria-labelledby="operation-title">
+            <p id="loading-message" class="workspace-message">Conectando...</p>
+            <p id="system-message" class="workspace-message" hidden></p>
+            <p id="pending-operation-message" class="workspace-message" hidden>Revisá la operación pendiente para confirmarla o cancelarla.</p>
+            <div id="empty-state" class="empty-state" hidden>
+              <svg class="empty-icon" viewBox="0 0 48 48" aria-hidden="true">
+                <circle cx="24" cy="24" r="18"></circle>
+                <path d="M24 14v10"></path>
+                <path d="M18 32c1.8 2 4 3 6 3s4.2-1 6-3"></path>
+                <circle cx="24" cy="22" r="2"></circle>
+              </svg>
+              <h1 id="operation-title">Listo para escuchar</h1>
+              <p id="idle-detail">Presioná el botón para hablar</p>
+              <p id="operator-message" class="operator-message" hidden></p>
+            </div>
+            <div id="activity-state" class="empty-state" hidden>
+              <h1 id="activity-headline"></h1>
+              <p id="activity-detail" hidden></p>
+            </div>
+          </section>
+
+          <section id="catalog-view" class="view-panel information-panel" aria-labelledby="catalog-title" hidden>
+            <h1 id="catalog-title">Catálogo</h1>
+            <p>No hay productos para mostrar.</p>
+          </section>
+          <section id="inventory-view" class="view-panel information-panel" aria-labelledby="inventory-title" hidden>
+            <h1 id="inventory-title">Inventario</h1>
+            <p>No hay información de stock para mostrar.</p>
+          </section>
+          <section id="movements-view" class="view-panel information-panel" aria-labelledby="movements-title" hidden>
+            <h1 id="movements-title">Movimientos</h1>
+            <p>No hay movimientos para mostrar.</p>
+          </section>
+        </div>
       </main>
     </div>
     <p id="feedback" class="feedback" role="status" hidden></p>

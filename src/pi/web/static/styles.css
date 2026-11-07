@@ -82,9 +82,73 @@ body {
 }
 
 .workspace {
-  width: min(760px, calc(100% - 32px));
+  width: min(900px, calc(100% - 32px));
   margin: 0 auto;
-  padding: 48px 0 80px;
+  padding: 32px 0 80px;
+}
+
+.section-nav {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 24px;
+  padding: 4px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.nav-button {
+  flex: 1 0 auto;
+  min-height: 42px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nav-button[aria-current="page"] {
+  background: #e9eef7;
+  color: var(--primary);
+}
+
+.nav-button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.view-panel[hidden],
+.operation-card[hidden] {
+  display: none;
+}
+
+.information-panel {
+  min-height: 240px;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.information-panel h1 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.information-panel p {
+  margin: 16px 0 0;
+  color: var(--muted);
+}
+
+.operation-card {
+  margin-bottom: 24px;
 }
 
 .workspace-message,
@@ -248,8 +312,16 @@ body {
   }
 
   .workspace {
-    width: min(760px, calc(100% - 24px));
+    width: min(900px, calc(100% - 24px));
     padding-top: 28px;
+  }
+
+  .section-nav {
+    gap: 4px;
+  }
+
+  .nav-button {
+    padding-inline: 12px;
   }
 
   .operation-card {
@@ -257,8 +329,14 @@ body {
   }
 
   .operation-card h1,
-  .empty-state h1 {
+  .empty-state h1,
+  .information-panel h1 {
     font-size: 1.45rem;
+  }
+
+  .information-panel {
+    min-height: 200px;
+    padding: 20px;
   }
 
   .operation-details,

@@ -3,10 +3,13 @@ const RETRY_INTERVAL_MS = 2000;
 
 const connectionStatus = document.querySelector("#connection-status");
 const connectionLabel = document.querySelector("#connection-label");
+const navigationButtons = document.querySelectorAll(".nav-button");
+const viewPanels = document.querySelectorAll(".view-panel");
 const loadingMessage = document.querySelector("#loading-message");
 const systemMessage = document.querySelector("#system-message");
+const pendingOperationMessage = document.querySelector("#pending-operation-message");
 const emptyState = document.querySelector("#empty-state");
-const idleHeadline = document.querySelector("#idle-headline");
+const idleHeadline = document.querySelector("#operation-title");
 const idleDetail = document.querySelector("#idle-detail");
 const operatorMessage = document.querySelector("#operator-message");
 const activityState = document.querySelector("#activity-state");
@@ -61,9 +64,22 @@ function setConnection(kind, label) {
 function hidePanels() {
   loadingMessage.hidden = true;
   systemMessage.hidden = true;
+  pendingOperationMessage.hidden = true;
   emptyState.hidden = true;
   activityState.hidden = true;
-  pendingCard.hidden = true;
+}
+
+function selectView(viewId) {
+  for (const panel of viewPanels) {
+    panel.hidden = panel.id !== viewId;
+  }
+  for (const button of navigationButtons) {
+    if (button.dataset.view === viewId) {
+      button.setAttribute("aria-current", "page");
+    } else {
+      button.removeAttribute("aria-current");
+    }
+  }
 }
 
 function showFeedback(message) {
@@ -109,12 +125,14 @@ function setIdleButtons() {
 function renderLoading() {
   renderedSignature = "";
   hidePanels();
+  pendingCard.hidden = true;
   loadingMessage.hidden = false;
   setConnection("connecting", "Conectando");
 }
 
 function renderIdle(status) {
   hidePanels();
+  pendingCard.hidden = true;
   clearFailure();
   emptyState.hidden = false;
   idleHeadline.textContent = status.headline || "";
@@ -135,6 +153,7 @@ function renderIdle(status) {
 
 function renderActivity(status) {
   hidePanels();
+  pendingCard.hidden = true;
   clearFailure();
   activityState.hidden = false;
   activityHeadline.textContent = status.headline || "";
@@ -149,6 +168,7 @@ function renderActivity(status) {
 function renderNotReady() {
   renderedSignature = "";
   hidePanels();
+  pendingCard.hidden = true;
   clearFailure();
   systemMessage.hidden = false;
   systemMessage.textContent =
@@ -162,6 +182,7 @@ function renderNotReady() {
 function renderDisconnected() {
   renderedSignature = "";
   hidePanels();
+  pendingCard.hidden = true;
   clearFailure();
   systemMessage.hidden = false;
   systemMessage.textContent = "No se pudo conectar. Reintentando...";
@@ -209,6 +230,7 @@ function renderPending(operation) {
   }
   hidePanels();
   pendingCard.hidden = false;
+  pendingOperationMessage.hidden = false;
   if (failureStillApplies) {
     operationNotice.hidden = false;
   }
@@ -387,6 +409,12 @@ confirmButton.addEventListener("click", () => {
 cancelButton.addEventListener("click", () => {
   resolveOperation("cancel");
 });
+
+for (const button of navigationButtons) {
+  button.addEventListener("click", () => {
+    selectView(button.dataset.view);
+  });
+}
 
 renderLoading();
 enqueue(async () => {

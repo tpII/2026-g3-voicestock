@@ -178,10 +178,27 @@ _INVENTORY_MOVEMENTS = Migration(
     ),
 )
 
+# Product identity and display attributes added after stock and movement
+# history established the stable product_id/stock_unit reference.
+_CATALOG_IDENTITY_ATTRIBUTES = Migration(
+    version=4,
+    name="add_catalog_identity_attributes",
+    statements=(
+        "ALTER TABLE catalog_products ADD COLUMN name TEXT",
+        "ALTER TABLE catalog_products ADD COLUMN brand TEXT",
+        "ALTER TABLE catalog_products ADD COLUMN category TEXT",
+        "ALTER TABLE catalog_products ADD COLUMN variant TEXT",
+        "ALTER TABLE catalog_products ADD COLUMN presentation TEXT",
+        "CREATE INDEX catalog_products_by_category "
+        "ON catalog_products (category, product_id) WHERE retired = 0",
+    ),
+)
+
 MIGRATIONS: tuple[Migration, ...] = (
     _CATALOG_PRODUCTS,
     _INVENTORY_STOCK,
     _INVENTORY_MOVEMENTS,
+    _CATALOG_IDENTITY_ATTRIBUTES,
 )
 
 

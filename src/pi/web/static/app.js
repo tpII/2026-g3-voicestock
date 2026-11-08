@@ -5,6 +5,18 @@ const connectionStatus = document.querySelector("#connection-status");
 const connectionLabel = document.querySelector("#connection-label");
 const navigationButtons = document.querySelectorAll(".nav-button");
 const viewPanels = document.querySelectorAll(".view-panel");
+const demoTools = document.querySelector("#demo-tools");
+const generateDemoOrderButton = document.querySelector("#generate-demo-order");
+const catalogLoading = document.querySelector("#catalog-loading");
+const catalogError = document.querySelector("#catalog-error");
+const catalogContent = document.querySelector("#catalog-content");
+const catalogRows = document.querySelector("#catalog-rows");
+const movementsLoading = document.querySelector("#movements-loading");
+const movementsError = document.querySelector("#movements-error");
+const movementsEmpty = document.querySelector("#movements-empty");
+const movementsContent = document.querySelector("#movements-content");
+const movementsRows = document.querySelector("#movements-rows");
+const refreshMovementsButton = document.querySelector("#refresh-movements");
 const loadingMessage = document.querySelector("#loading-message");
 const systemMessage = document.querySelector("#system-message");
 const pendingOperationMessage = document.querySelector("#pending-operation-message");
@@ -34,6 +46,8 @@ const state = {
   resolving: false,
   failureOperationId: null,
   pollDelayMs: POLL_INTERVAL_MS,
+  demoEnabled: false,
+  generatingDemo: false,
 };
 
 let queue = Promise.resolve();
@@ -79,6 +93,148 @@ function selectView(viewId) {
     } else {
       button.removeAttribute("aria-current");
     }
+  }
+}
+
+function updateDemoButton() {
+  if (!state.demoEnabled) {
+    return;
+  }
+  generateDemoOrderButton.disabled = Boolean(
+    state.operation || state.resolving || state.generatingDemo,
+  );
+  generateDemoOrderButton.textContent = state.generatingDemo
+    ? "Generando..."
+    : "Generar pedido de prueba";
+}
+
+async function loadDemoMode() {
+  try {
+    const response = await fetch("/api/v1/demo-mode", { cache: "no-store" });
+    if (!response.ok) {
+      return;
+    }
+    const body = await readJson(response);
+    state.demoEnabled = Boolean(body && body.enabled);
+    demoTools.hidden = !state.demoEnabled;
+    updateDemoButton();
+    if (body && body.catalog_enabled) {
+      await loadDemoCatalog();
+    } else {
+      catalogLoading.textContent = "No hay un catálogo conectado en esta instancia.";
+    }
+    if (body && body.movements_enabled) {
+      refreshMovementsButton.hidden = false;
+      await loadDemoMovements();
+    } else {
+      refreshMovementsButton.hidden = true;
+      movementsLoading.textContent = "No hay un historial conectado en esta instancia.";
+    }
+  } catch {
+    state.demoEnabled = false;
+    demoTools.hidden = true;
+    catalogLoading.textContent = "No se pudo consultar el catálogo.";
+  }
+}
+
+async function loadDemoMovements() {
+  movementsError.hidden = true;
+  movementsEmpty.hidden = true;
+  movementsContent.hidden = true;
+  movementsLoading.hidden = false;
+  movementsLoading.textContent = "Cargando movimientos…";
+  try {
+    const response = await fetch("/api/v1/demo/movements", { cache: "no-store" });
+    if (!response.ok) {
+      throw new Error("movement request failed");
+    }
+    const body = await readJson(response);
+    const movements = body && Array.isArray(body.movements) ? body.movements : [];
+    movementsRows.replaceChildren();
+    for (const movement of movements) {
+      const row = document.createElement("tr");
+      const product = [
+        movement.product,
+        movement.brand,
+        movement.variant,
+        movement.presentation,
+      ].filter(Boolean).join(" · ");
+      const values = [
+        product || movement.product_id,
+        movement.delta > 0 ? "Ingreso" : "Egreso",
+        `${movement.delta > 0 ? "+" : ""}${movement.delta} ${movement.unit === "unit" ? "unidades" : movement.unit}`,
+        `${movement.quantity_after} ${movement.unit === "unit" ? "unidades" : movement.unit}`,
+        movement.origin === "voice_operation" ? "Voz" : movement.origin,
+        formatMovementDate(movement.recorded_at),
+        movement.recognized_text || "—",
+      ];
+      for (const value of values) {
+        const cell = document.createElement("td");
+        cell.textContent = String(value);
+        row.append(cell);
+      }
+      movementsRows.append(row);
+    }
+    movementsLoading.hidden = true;
+    movementsEmpty.hidden = movements.length !== 0;
+    movementsContent.hidden = movements.length === 0;
+  } catch {
+    movementsLoading.hidden = true;
+    movementsError.hidden = false;
+    movementsError.textContent = "No se pudo cargar el historial. Usá Actualizar para reintentar.";
+  }
+}
+
+function formatMovementDate(value) {
+  const moment = new Date(value);
+  if (Number.isNaN(moment.getTime())) {
+    return value || "—";
+  }
+  return new Intl.DateTimeFormat("es-AR", {
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(moment);
+}
+
+async function loadDemoCatalog() {
+  catalogError.hidden = true;
+  catalogLoading.hidden = false;
+  catalogContent.hidden = true;
+  try {
+    const response = await fetch("/api/v1/demo/catalog", { cache: "no-store" });
+    if (!response.ok) {
+      throw new Error("catalog request failed");
+    }
+    const body = await readJson(response);
+    const products = body && Array.isArray(body.products) ? body.products : [];
+    catalogRows.replaceChildren();
+    for (const product of products) {
+      const row = document.createElement("tr");
+      const values = [
+        product.name,
+        product.brand,
+        product.category,
+        product.variant,
+        product.presentation,
+        `${product.quantity} ${product.stock_unit === "unit" ? "unidades" : product.stock_unit}`,
+      ];
+      for (const value of values) {
+        const cell = document.createElement("td");
+        cell.textContent = value == null ? "—" : String(value);
+        row.append(cell);
+      }
+      catalogRows.append(row);
+    }
+    catalogLoading.hidden = true;
+    catalogContent.hidden = products.length === 0;
+    if (products.length === 0) {
+      catalogLoading.hidden = false;
+      catalogLoading.textContent = "El catálogo no tiene productos.";
+    }
+  } catch {
+    catalogLoading.hidden = true;
+    catalogError.hidden = false;
+    catalogError.textContent = "No se pudo cargar el catálogo. Recargá la página para reintentar.";
   }
 }
 
@@ -147,6 +303,7 @@ function renderIdle(status) {
   }
   state.operation = null;
   state.snapshot = null;
+  updateDemoButton();
   setConnection("ready", "Listo");
   state.pollDelayMs = POLL_INTERVAL_MS;
 }
@@ -161,6 +318,7 @@ function renderActivity(status) {
   activityDetail.hidden = !status.detail;
   state.operation = null;
   state.snapshot = null;
+  updateDemoButton();
   setConnection("ready", "Listo");
   state.pollDelayMs = POLL_INTERVAL_MS;
 }
@@ -175,6 +333,7 @@ function renderNotReady() {
     "VoiceStock todavía no está disponible.\nReintentando conexión...";
   state.operation = null;
   state.snapshot = null;
+  updateDemoButton();
   setConnection("unavailable", "No disponible");
   state.pollDelayMs = RETRY_INTERVAL_MS;
 }
@@ -188,6 +347,7 @@ function renderDisconnected() {
   systemMessage.textContent = "No se pudo conectar. Reintentando...";
   state.operation = null;
   state.snapshot = null;
+  updateDemoButton();
   setConnection("unavailable", "No disponible");
   state.pollDelayMs = RETRY_INTERVAL_MS;
 }
@@ -245,6 +405,7 @@ function renderPending(operation) {
   renderRecognizedText(operation.recognized_text);
   state.operation = { operation_id: operation.operation_id };
   state.snapshot = operation;
+  updateDemoButton();
   if (!state.resolving) {
     setIdleButtons();
   }
@@ -372,6 +533,7 @@ async function resolveOperation(action) {
   const operationId = state.operation.operation_id;
   state.resolving = true;
   setBusy(action);
+  updateDemoButton();
   await enqueue(async () => {
     try {
       const response = await fetch(
@@ -384,7 +546,14 @@ async function resolveOperation(action) {
       renderDisconnected();
     } finally {
       state.resolving = false;
+      updateDemoButton();
       await fetchCycleStatus();
+      if (state.demoEnabled) {
+        await loadDemoCatalog();
+        if (action === "confirm") {
+          await loadDemoMovements();
+        }
+      }
     }
   });
 }
@@ -410,14 +579,53 @@ cancelButton.addEventListener("click", () => {
   resolveOperation("cancel");
 });
 
+generateDemoOrderButton.addEventListener("click", () => {
+  if (!state.demoEnabled || state.resolving) {
+    return;
+  }
+  state.generatingDemo = true;
+  updateDemoButton();
+  enqueue(async () => {
+    try {
+      const response = await fetch("/api/v1/demo-order", {
+        method: "POST",
+        cache: "no-store",
+      });
+      const body = await readJson(response);
+      if (response.status === 201 && body && body.status === "created") {
+        showFeedback("Pedido de prueba generado");
+        await fetchCycleStatus();
+      } else if (response.status === 409) {
+        showFeedback("Ya hay una operación en curso o pendiente");
+        await fetchCycleStatus();
+      } else {
+        showFeedback("No se pudo generar el pedido de prueba");
+      }
+    } catch {
+      showFeedback("No se pudo conectar para generar el pedido");
+    } finally {
+      state.generatingDemo = false;
+      updateDemoButton();
+    }
+  });
+});
+
 for (const button of navigationButtons) {
   button.addEventListener("click", () => {
     selectView(button.dataset.view);
+    if (button.dataset.view === "movements-view" && state.demoEnabled) {
+      enqueue(loadDemoMovements);
+    }
   });
 }
 
+refreshMovementsButton.addEventListener("click", () => {
+  enqueue(loadDemoMovements);
+});
+
 renderLoading();
 enqueue(async () => {
+  await loadDemoMode();
   await fetchCycleStatus();
   scheduleNextPoll();
 });

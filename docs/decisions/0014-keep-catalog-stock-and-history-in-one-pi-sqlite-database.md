@@ -3,8 +3,9 @@
 ## Status
 
 Accepted — 4 November 2026. Implemented by InventoryPersistence-01..03
-(#38, #40, #41) and InventoryMovementHistory-01 (#43). ProductCatalog-02
-extends the same database; it has not started yet.
+(#38, #40, #41), InventoryMovementHistory-01 (#43), and the catalog identity
+attributes migration added for the local web demo. The demo database is a
+separate file; it does not point at or seed the operator's real database.
 
 ## Context
 
@@ -40,8 +41,10 @@ Catalog, stock and history live in **one SQLite file** on the Raspberry Pi:
 `/tmp`, `/var/tmp`, `/dev/shm`, `/run` or the system temporary directory are
 rejected, also when a symbolic link leads there.
 
-Only `voicestock-pi` opens the file. The PC, the browser and any other
-consumer reach the data through that process and never open the file.
+Only `voicestock-pi` opens the production file. The local demo runner uses a
+separate demonstration database. The PC, browser and other production
+consumers reach production data through `voicestock-pi` and never open the
+production file directly.
 
 ### One migration order
 
@@ -56,10 +59,13 @@ history does not match the code is refused.
 | 1 | `create_catalog_products` | Minimal catalog for stock to reference |
 | 2 | `create_inventory_stock` | InventoryPersistence |
 | 3 | `create_inventory_movements` | InventoryMovementHistory |
+| 4 | `add_catalog_identity_attributes` | Product identity and display attributes |
 
 Migration 1 holds only what stock needs: the stable `product_id`, the stock
-unit and a `retired` flag. ProductCatalog-02 adds the identity attributes
-with new migrations on the same table instead of creating another database.
+unit and a `retired` flag. Migration 4 adds `name`, `brand`, `category`,
+`variant` and `presentation` to that same table. The local web demo seeds
+beverages there and initializes their stock. The production catalog interface
+and its web queries remain separate work.
 
 ### Connections and units of work
 

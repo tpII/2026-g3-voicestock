@@ -171,6 +171,7 @@ VOICESTOCK_WEB_HOST=127.0.0.1 VOICESTOCK_WEB_PORT=8123 voicestock-pi-web
 ```
 
 - [Cómo instalar y abrir solo la página](docs/setup/pi-web.md)
+- [Modo web local de prueba con SQLite](docs/setup/pi-web.md#modo-local-de-prueba)
 - [Contrato HTTP](docs/interfaces/pending-operation-web-api.md)
 - [Qué muestra la página](docs/interfaces/pending-operation-web-ui.md)
 

@@ -10,6 +10,8 @@ from pi.demo.database import (
     open_demo_database,
 )
 from pi.demo.executor import DemoInventoryExecutor
+from pi.demo.inventory import DemoInventoryReader
+from pi.demo.manual import DemoManualOperationCreator
 from pi.demo.movements import DemoMovementReader
 from pi.demo.order import DemoInterpretationClient, DemoOrderGenerator
 from pi.operation_contract import InMemoryProductResolver, OperationValidator
@@ -30,12 +32,13 @@ def main() -> None:
     try:
         products = load_demo_products(connection)
         resolver = InMemoryProductResolver(products)
+        validator = OperationValidator(resolver)
         coca_zero = next(
             product for product in products if product.product_id == COCA_COLA_ZERO_ID
         )
         flow = PendingOperationFlow(
             DemoInterpretationClient(coca_zero),
-            OperationValidator(resolver),
+            validator,
             executor=DemoInventoryExecutor(database_path),
         )
         app = create_app(
@@ -44,7 +47,13 @@ def main() -> None:
             status_port=flow,
             demo_order_port=DemoOrderGenerator(flow),
             demo_catalog_port=DemoCatalogReader(database_path),
+            demo_inventory_port=DemoInventoryReader(database_path),
             demo_movement_port=DemoMovementReader(database_path),
+            demo_manual_operation_port=DemoManualOperationCreator(
+                flow,
+                validator,
+                products,
+            ),
         )
         settings = WebServerSettings(
             host=os.getenv("VOICESTOCK_DEMO_WEB_HOST", DEFAULT_DEMO_HOST),

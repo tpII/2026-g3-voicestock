@@ -14,13 +14,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 from pi.audio.errors import AudioCaptureError
 from pi.communication import AudioInterpretationClient
-from pi.operation_contract import OperationValidator
+from pi.operation_contract import OperationValidator, ValidatedOperation
 from pi.pending_operation.executor import (
     OperationExecutor,
     ProvisionalOperationExecutor,
 )
 from pi.pending_operation.gateway import PendingOperationGateway
 from pi.pending_operation.operation import PendingOperation
+from pi.pending_operation.origin import PendingOperationOrigin
 from pi.pending_operation.ports import (
     PendingOperationQueryPort,
     PendingOperationResolutionPort,
@@ -118,6 +119,29 @@ class PendingOperationFlow:
             ):
                 return False
             self._phase = OperationPhase.RECORDING
+            self._operator_message = None
+            return True
+
+    def try_create_manual_pending(
+        self, validated_operation: ValidatedOperation
+    ) -> bool:
+        """Place one validated manual operation in the same confirmation slot."""
+        if not isinstance(validated_operation, ValidatedOperation):
+            raise TypeError("validated_operation must be a ValidatedOperation")
+        with self._lock:
+            if (
+                self._closed
+                or self._phase is not OperationPhase.IDLE
+                or self._pending is not None
+            ):
+                return False
+            self._pending = PendingOperation.from_validated(
+                validated_operation,
+                recognized_text="",
+                operation_id=self._operation_ids(),
+                origin=PendingOperationOrigin.MANUAL,
+            )
+            self._phase = OperationPhase.WAIT_CONFIRMATION
             self._operator_message = None
             return True
 

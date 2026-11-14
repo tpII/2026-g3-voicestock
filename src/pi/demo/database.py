@@ -142,7 +142,7 @@ def load_demo_products(connection: sqlite3.Connection) -> tuple[CatalogProduct, 
     """Read active product identity fields from the demo database."""
     rows = connection.execute(
         """
-        SELECT product_id, name, stock_unit
+        SELECT product_id, name, brand, variant, presentation, stock_unit
         FROM catalog_products
         WHERE retired = 0 AND name IS NOT NULL
         ORDER BY product_id
@@ -152,7 +152,10 @@ def load_demo_products(connection: sqlite3.Connection) -> tuple[CatalogProduct, 
         CatalogProduct(
             product_id=row[0],
             name=row[1],
-            units=(row[2],),
+            brand=row[2],
+            variant=row[3],
+            presentation=row[4],
+            units=(row[5],),
         )
         for row in rows
     )

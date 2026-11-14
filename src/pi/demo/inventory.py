@@ -1,0 +1,39 @@
+"""Read current stock through InventoryService for the local web demo."""
+
+from pathlib import Path
+
+from pi.demo.catalog import matching_product_ids
+from pi.inventory import InventoryService
+from pi.storage import connect
+
+
+class DemoInventoryReader:
+    """Open a short-lived connection for each demo stock query."""
+
+    def __init__(self, database_path: Path) -> None:
+        self._database_path = database_path
+
+    def list_inventory(
+        self,
+        search: str | None = None,
+        minimum: int | None = None,
+        maximum: int | None = None,
+    ) -> list[dict[str, str | int]]:
+        """Return balances matching product and quantity filters."""
+        connection = connect(self._database_path)
+        try:
+            levels = InventoryService(connection).list_stock()
+            matching_ids = matching_product_ids(connection, search)
+            return [
+                {
+                    "product_id": level.product_id,
+                    "quantity": level.quantity,
+                    "unit": level.unit,
+                }
+                for level in levels
+                if (matching_ids is None or level.product_id in matching_ids)
+                and (minimum is None or level.quantity >= minimum)
+                and (maximum is None or level.quantity <= maximum)
+            ]
+        finally:
+            connection.close()

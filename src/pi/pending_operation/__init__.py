@@ -13,7 +13,9 @@ from pi.pending_operation.executor import (
 )
 from pi.pending_operation.flow import PendingOperationFlow
 from pi.pending_operation.gateway import PendingOperationGateway
+from pi.pending_operation.manual import ManualOperationResult
 from pi.pending_operation.operation import PendingOperation
+from pi.pending_operation.origin import PendingOperationOrigin
 from pi.pending_operation.ports import (
     PendingOperationQueryPort,
     PendingOperationResolutionPort,
@@ -38,6 +40,7 @@ __all__ = [
     "OperationCycleStatus",
     "OperationExecutor",
     "OperationPhase",
+    "ManualOperationResult",
     "PendingOperation",
     "PendingOperationFlow",
     "PendingOperationGateway",
@@ -45,6 +48,7 @@ __all__ = [
     "PendingOperationResolutionPort",
     "PendingOperationSlot",
     "PendingOperationView",
+    "PendingOperationOrigin",
     "ProvisionalOperationExecutor",
     "ResolutionResult",
     "ResolutionStatus",

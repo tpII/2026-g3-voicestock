@@ -7,6 +7,7 @@ import uuid
 from dataclasses import dataclass
 
 from pi.operation_contract import ValidatedOperation
+from pi.pending_operation.origin import PendingOperationOrigin
 from pi.pending_operation.view import PendingOperationView
 
 _OPERATION_LABELS = {
@@ -31,6 +32,7 @@ class PendingOperation:
     operation_id: str
     recognized_text: str
     validated_operation: ValidatedOperation
+    origin: PendingOperationOrigin = PendingOperationOrigin.VOICE
 
     def __post_init__(self) -> None:
         if not isinstance(self.operation_id, str) or not self.operation_id.strip():
@@ -39,6 +41,7 @@ class PendingOperation:
             raise TypeError("recognized_text must be a string")
         if not isinstance(self.validated_operation, ValidatedOperation):
             raise TypeError("validated_operation must be a ValidatedOperation")
+        object.__setattr__(self, "origin", PendingOperationOrigin(self.origin))
 
     @classmethod
     def from_validated(
@@ -46,12 +49,14 @@ class PendingOperation:
         validated_operation: ValidatedOperation,
         recognized_text: str,
         operation_id: str | None = None,
+        origin: PendingOperationOrigin = PendingOperationOrigin.VOICE,
     ) -> "PendingOperation":
         """Build a pending operation from a value the validator already accepted."""
         return cls(
             operation_id=operation_id or str(uuid.uuid4()),
             recognized_text=recognized_text,
             validated_operation=validated_operation,
+            origin=origin,
         )
 
     def to_view(self) -> PendingOperationView:
@@ -66,6 +71,8 @@ class PendingOperation:
             quantity=validated.quantity,
             unit=unit,
             confirmation_message=_confirmation_message(validated, unit),
+            product_id=validated.product_id,
+            origin=self.origin,
         )
 
 

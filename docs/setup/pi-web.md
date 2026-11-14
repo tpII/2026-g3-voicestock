@@ -150,7 +150,18 @@ the contract payload for **2 Coca-Cola Zero 2 L**, passes it through the normal
 Pi contract validation and operation flow, and displays it as a pending
 operation. Confirm and cancel still use the normal web routes. Confirming
 updates only the demo database's stock and movement history in one transaction;
-the catalog page reloads the displayed stock after the response.
+the catalog page reloads the displayed stock after the response. Catalog
+identity is read from the catalog table, while current quantities are read
+through `InventoryService` and do not come from the movement history.
+The operation page also allows a manual stock addition or subtraction for a
+catalog product. It goes through the same validation, pending operation,
+confirmation and cancellation flow as the test order. A confirmed manual
+change is recorded as a `manual_adjustment` movement without a voice operation
+id; cancelling it leaves stock and history unchanged.
+The catalog can be searched by product attributes and filtered by stock range.
+The movement page filters by product, movement direction and date interval;
+these filters are applied by the local SQLite query and do not change stored
+data or the pending-operation flow.
 
 This demonstration does not run speech recognition or a language model. Its
 confirmation never touches the operator's real database. The page labels this

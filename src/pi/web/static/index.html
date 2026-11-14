@@ -89,12 +89,67 @@
               <h1 id="activity-headline"></h1>
               <p id="activity-detail" hidden></p>
             </div>
+            <section id="manual-operation-panel" class="manual-operation-panel" hidden aria-labelledby="manual-operation-title">
+              <h2 id="manual-operation-title">Carga manual</h2>
+              <p>Elegí un producto y una operación. Se mostrará para confirmarla antes de cambiar el stock.</p>
+              <form id="manual-operation-form" class="filter-bar">
+                <label>
+                  Producto
+                  <select id="manual-product" name="product_id" required>
+                    <option value="">Seleccioná un producto</option>
+                  </select>
+                </label>
+                <label>
+                  Operación
+                  <select id="manual-operation" name="operation" required>
+                    <option value="add_stock">Agregar stock</option>
+                    <option value="remove_stock">Restar stock</option>
+                  </select>
+                </label>
+                <label>
+                  Cantidad
+                  <input id="manual-quantity" name="quantity" type="number" min="1" step="1" inputmode="numeric" required>
+                </label>
+                <label>
+                  Unidad
+                  <select id="manual-unit" name="unit" required>
+                    <option value="unit">Unidades</option>
+                  </select>
+                </label>
+                <div class="filter-actions">
+                  <button id="manual-submit" type="submit" class="button button-primary">Preparar operación</button>
+                </div>
+              </form>
+              <p id="manual-operation-feedback" class="catalog-error" role="status" hidden></p>
+            </section>
           </section>
 
           <section id="catalog-view" class="view-panel information-panel" aria-labelledby="catalog-title" hidden>
-            <h1 id="catalog-title">Catálogo</h1>
+            <div class="catalog-heading-actions">
+              <h1 id="catalog-title">Catálogo</h1>
+              <button type="button" id="refresh-catalog" class="button button-secondary" hidden>Actualizar</button>
+            </div>
+            <form id="catalog-filters" class="filter-bar">
+              <label>
+                Buscar producto
+                <input id="catalog-search" name="search" type="search" placeholder="Nombre, marca o variante">
+              </label>
+              <label>
+                Stock desde
+                <input id="stock-minimum" name="minimum" type="number" min="0" inputmode="numeric">
+              </label>
+              <label>
+                Stock hasta
+                <input id="stock-maximum" name="maximum" type="number" min="0" inputmode="numeric">
+              </label>
+              <div class="filter-actions">
+                <button type="submit" class="button button-primary">Aplicar</button>
+                <button type="reset" id="clear-catalog-filters" class="button button-secondary">Limpiar</button>
+              </div>
+            </form>
             <p id="catalog-loading">Cargando productos del catálogo…</p>
             <p id="catalog-error" class="catalog-error" hidden></p>
+            <p id="catalog-empty" hidden>No hay productos que coincidan con esos filtros.</p>
             <div id="catalog-content" class="catalog-table-wrap" hidden>
               <table class="catalog-table">
                 <thead>
@@ -113,6 +168,34 @@
           </section>
           <section id="movements-view" class="view-panel information-panel" aria-labelledby="movements-title" hidden>
             <h1 id="movements-title">Movimientos</h1>
+            <form id="movement-filters" class="filter-bar">
+              <label>
+                Producto
+                <select id="movement-product" name="product_id">
+                  <option value="">Todos los productos</option>
+                </select>
+              </label>
+              <label>
+                Tipo
+                <select id="movement-type" name="movement_type">
+                  <option value="">Todos</option>
+                  <option value="add">Ingresos</option>
+                  <option value="remove">Egresos</option>
+                </select>
+              </label>
+              <label>
+                Desde
+                <input id="movement-date-from" name="date_from" type="date">
+              </label>
+              <label>
+                Hasta
+                <input id="movement-date-to" name="date_to" type="date">
+              </label>
+              <div class="filter-actions">
+                <button type="submit" class="button button-primary">Aplicar</button>
+                <button type="reset" id="clear-movement-filters" class="button button-secondary">Limpiar</button>
+              </div>
+            </form>
             <div class="movement-heading-actions">
               <p id="movements-loading">Cargando movimientos…</p>
               <button type="button" id="refresh-movements" class="button button-secondary" hidden>Actualizar</button>
@@ -124,10 +207,11 @@
                 <thead>
                   <tr>
                     <th scope="col">Producto</th>
-                    <th scope="col">Operación</th>
+                    <th scope="col">Tipo</th>
                     <th scope="col">Cambio</th>
                     <th scope="col">Stock resultante</th>
                     <th scope="col">Origen</th>
+                    <th scope="col">ID de operación</th>
                     <th scope="col">Fecha</th>
                     <th scope="col">Texto reconocido</th>
                   </tr>

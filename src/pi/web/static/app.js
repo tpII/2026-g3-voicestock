@@ -7,16 +7,30 @@ const navigationButtons = document.querySelectorAll(".nav-button");
 const viewPanels = document.querySelectorAll(".view-panel");
 const demoTools = document.querySelector("#demo-tools");
 const generateDemoOrderButton = document.querySelector("#generate-demo-order");
+const manualOperationPanel = document.querySelector("#manual-operation-panel");
+const manualOperationForm = document.querySelector("#manual-operation-form");
+const manualProduct = document.querySelector("#manual-product");
+const manualUnit = document.querySelector("#manual-unit");
+const manualSubmit = document.querySelector("#manual-submit");
+const manualOperationFeedback = document.querySelector("#manual-operation-feedback");
 const catalogLoading = document.querySelector("#catalog-loading");
 const catalogError = document.querySelector("#catalog-error");
 const catalogContent = document.querySelector("#catalog-content");
 const catalogRows = document.querySelector("#catalog-rows");
+const catalogEmpty = document.querySelector("#catalog-empty");
+const catalogFilters = document.querySelector("#catalog-filters");
+const catalogSearch = document.querySelector("#catalog-search");
+const stockMinimum = document.querySelector("#stock-minimum");
+const stockMaximum = document.querySelector("#stock-maximum");
+const refreshCatalogButton = document.querySelector("#refresh-catalog");
 const movementsLoading = document.querySelector("#movements-loading");
 const movementsError = document.querySelector("#movements-error");
 const movementsEmpty = document.querySelector("#movements-empty");
 const movementsContent = document.querySelector("#movements-content");
 const movementsRows = document.querySelector("#movements-rows");
 const refreshMovementsButton = document.querySelector("#refresh-movements");
+const movementFilters = document.querySelector("#movement-filters");
+const movementProduct = document.querySelector("#movement-product");
 const loadingMessage = document.querySelector("#loading-message");
 const systemMessage = document.querySelector("#system-message");
 const pendingOperationMessage = document.querySelector("#pending-operation-message");
@@ -42,12 +56,17 @@ const feedback = document.querySelector("#feedback");
 
 const state = {
   operation: null,
+  phase: "idle",
   snapshot: null,
   resolving: false,
   failureOperationId: null,
   pollDelayMs: POLL_INTERVAL_MS,
   demoEnabled: false,
+  demoInventoryEnabled: false,
+  manualOperationEnabled: false,
+  movementProductOptionsLoaded: false,
   generatingDemo: false,
+  creatingManual: false,
 };
 
 let queue = Promise.resolve();
@@ -62,6 +81,17 @@ function enqueue(task) {
     () => undefined,
   );
   return run;
+}
+
+function formQuery(form) {
+  const params = new URLSearchParams();
+  for (const [key, value] of new FormData(form)) {
+    const normalized = String(value).trim();
+    if (normalized) {
+      params.set(key, normalized);
+    }
+  }
+  return params;
 }
 
 function setConnection(kind, label) {
@@ -100,12 +130,16 @@ function updateDemoButton() {
   if (!state.demoEnabled) {
     return;
   }
-  generateDemoOrderButton.disabled = Boolean(
-    state.operation || state.resolving || state.generatingDemo,
+  const busy = Boolean(
+    state.operation || state.resolving || state.generatingDemo ||
+    state.creatingManual || state.phase !== "idle",
   );
+  generateDemoOrderButton.disabled = busy;
   generateDemoOrderButton.textContent = state.generatingDemo
     ? "Generando..."
     : "Generar pedido de prueba";
+  manualOperationPanel.hidden = !state.manualOperationEnabled || busy;
+  manualSubmit.disabled = busy;
 }
 
 async function loadDemoMode() {
@@ -116,11 +150,15 @@ async function loadDemoMode() {
     }
     const body = await readJson(response);
     state.demoEnabled = Boolean(body && body.enabled);
+    state.demoInventoryEnabled = Boolean(body && body.inventory_enabled);
+    state.manualOperationEnabled = Boolean(body && body.manual_operation_enabled);
     demoTools.hidden = !state.demoEnabled;
     updateDemoButton();
     if (body && body.catalog_enabled) {
+      refreshCatalogButton.hidden = false;
       await loadDemoCatalog();
     } else {
+      refreshCatalogButton.hidden = true;
       catalogLoading.textContent = "No hay un catálogo conectado en esta instancia.";
     }
     if (body && body.movements_enabled) {
@@ -132,25 +170,43 @@ async function loadDemoMode() {
     }
   } catch {
     state.demoEnabled = false;
+    state.manualOperationEnabled = false;
+    manualOperationPanel.hidden = true;
     demoTools.hidden = true;
     catalogLoading.textContent = "No se pudo consultar el catálogo.";
   }
 }
 
-async function loadDemoMovements() {
-  movementsError.hidden = true;
+async function loadDemoMovements({ preserveCurrent = false } = {}) {
+  const keepCurrentTable =
+    preserveCurrent && !movementsContent.hidden && movementsRows.childElementCount > 0;
   movementsEmpty.hidden = true;
-  movementsContent.hidden = true;
-  movementsLoading.hidden = false;
-  movementsLoading.textContent = "Cargando movimientos…";
+  movementsError.hidden = true;
+  if (!keepCurrentTable) {
+    movementsEmpty.hidden = true;
+    movementsContent.hidden = true;
+    movementsLoading.hidden = false;
+    movementsLoading.textContent = "Cargando movimientos…";
+  }
+  const params = formQuery(movementFilters);
+  const query = params.toString();
+  const originalButtonText = refreshMovementsButton.textContent;
+  refreshMovementsButton.disabled = true;
+  if (keepCurrentTable) {
+    refreshMovementsButton.textContent = "Actualizando…";
+    movementsContent.setAttribute("aria-busy", "true");
+  }
   try {
-    const response = await fetch("/api/v1/demo/movements", { cache: "no-store" });
+    const endpoint = query
+      ? `/api/v1/demo/movements?${query}`
+      : "/api/v1/demo/movements";
+    const response = await fetch(endpoint, { cache: "no-store" });
     if (!response.ok) {
       throw new Error("movement request failed");
     }
     const body = await readJson(response);
     const movements = body && Array.isArray(body.movements) ? body.movements : [];
-    movementsRows.replaceChildren();
+    const rows = document.createDocumentFragment();
     for (const movement of movements) {
       const row = document.createElement("tr");
       const product = [
@@ -164,7 +220,8 @@ async function loadDemoMovements() {
         movement.delta > 0 ? "Ingreso" : "Egreso",
         `${movement.delta > 0 ? "+" : ""}${movement.delta} ${movement.unit === "unit" ? "unidades" : movement.unit}`,
         `${movement.quantity_after} ${movement.unit === "unit" ? "unidades" : movement.unit}`,
-        movement.origin === "voice_operation" ? "Voz" : movement.origin,
+        movement.origin === "voice_operation" ? "Voz" : movement.origin === "manual_adjustment" ? "Manual" : movement.origin,
+        movement.operation_id || "—",
         formatMovementDate(movement.recorded_at),
         movement.recognized_text || "—",
       ];
@@ -173,15 +230,27 @@ async function loadDemoMovements() {
         cell.textContent = String(value);
         row.append(cell);
       }
-      movementsRows.append(row);
+      rows.append(row);
     }
+    movementsRows.replaceChildren(rows);
     movementsLoading.hidden = true;
     movementsEmpty.hidden = movements.length !== 0;
     movementsContent.hidden = movements.length === 0;
+    movementsEmpty.textContent = query
+      ? "No hay movimientos que coincidan con esos filtros."
+      : "No hay movimientos para mostrar.";
   } catch {
-    movementsLoading.hidden = true;
+    if (!keepCurrentTable) {
+      movementsLoading.hidden = true;
+    }
     movementsError.hidden = false;
-    movementsError.textContent = "No se pudo cargar el historial. Usá Actualizar para reintentar.";
+    movementsError.textContent = keepCurrentTable
+      ? "No se pudo aplicar el filtro. Se conservan los resultados anteriores."
+      : "No se pudo cargar el historial. Usá Actualizar para reintentar.";
+  } finally {
+    refreshMovementsButton.disabled = false;
+    refreshMovementsButton.textContent = originalButtonText;
+    movementsContent.removeAttribute("aria-busy");
   }
 }
 
@@ -196,19 +265,61 @@ function formatMovementDate(value) {
   }).format(moment);
 }
 
-async function loadDemoCatalog() {
+async function loadDemoCatalog({ preserveCurrent = false } = {}) {
+  const keepCurrentTable =
+    preserveCurrent && !catalogContent.hidden && catalogRows.childElementCount > 0;
   catalogError.hidden = true;
-  catalogLoading.hidden = false;
-  catalogContent.hidden = true;
+  catalogEmpty.hidden = true;
+  if (!keepCurrentTable) {
+    catalogLoading.hidden = false;
+    catalogContent.hidden = true;
+  }
+  const originalButtonText = refreshCatalogButton.textContent;
+  refreshCatalogButton.disabled = true;
+  if (keepCurrentTable) {
+    refreshCatalogButton.textContent = "Actualizando…";
+    catalogContent.setAttribute("aria-busy", "true");
+  }
   try {
-    const response = await fetch("/api/v1/demo/catalog", { cache: "no-store" });
+    const params = formQuery(catalogFilters);
+    const search = params.get("search") || "";
+    const catalogParams = new URLSearchParams();
+    if (search) catalogParams.set("search", search);
+    const catalogQuery = catalogParams.toString();
+    const catalogEndpoint = catalogQuery
+      ? `/api/v1/demo/catalog?${catalogQuery}`
+      : "/api/v1/demo/catalog";
+    const response = await fetch(catalogEndpoint, { cache: "no-store" });
     if (!response.ok) {
       throw new Error("catalog request failed");
     }
     const body = await readJson(response);
-    const products = body && Array.isArray(body.products) ? body.products : [];
-    catalogRows.replaceChildren();
+    let products = body && Array.isArray(body.products) ? body.products : [];
+    if (!state.movementProductOptionsLoaded && !search) {
+      updateMovementProductOptions(products);
+    }
+    const inventoryResponse = state.demoInventoryEnabled
+      ? await fetch(
+          `/api/v1/demo/inventory${params.size ? `?${params}` : ""}`,
+          { cache: "no-store" },
+        )
+      : null;
+    if (inventoryResponse && !inventoryResponse.ok) {
+      throw new Error("inventory request failed");
+    }
+    const inventoryBody = inventoryResponse ? await readJson(inventoryResponse) : null;
+    const inventory = inventoryBody && Array.isArray(inventoryBody.inventory)
+      ? inventoryBody.inventory
+      : [];
+    const stockByProduct = new Map(
+      inventory.map((level) => [level.product_id, level]),
+    );
+    if (params.has("minimum") || params.has("maximum")) {
+      products = products.filter((product) => stockByProduct.has(product.product_id));
+    }
+    const rows = document.createDocumentFragment();
     for (const product of products) {
+      const stock = stockByProduct.get(product.product_id);
       const row = document.createElement("tr");
       const values = [
         product.name,
@@ -216,26 +327,90 @@ async function loadDemoCatalog() {
         product.category,
         product.variant,
         product.presentation,
-        `${product.quantity} ${product.stock_unit === "unit" ? "unidades" : product.stock_unit}`,
+        stock
+          ? `${stock.quantity} ${stock.unit === "unit" ? "unidades" : stock.unit}`
+          : "Sin stock inicializado",
       ];
       for (const value of values) {
         const cell = document.createElement("td");
         cell.textContent = value == null ? "—" : String(value);
         row.append(cell);
       }
-      catalogRows.append(row);
+      rows.append(row);
     }
+    catalogRows.replaceChildren(rows);
     catalogLoading.hidden = true;
     catalogContent.hidden = products.length === 0;
-    if (products.length === 0) {
-      catalogLoading.hidden = false;
-      catalogLoading.textContent = "El catálogo no tiene productos.";
-    }
+    catalogEmpty.hidden = products.length !== 0;
+    catalogEmpty.textContent = params.size
+      ? "No hay productos que coincidan con esos filtros."
+      : "El catálogo no tiene productos.";
   } catch {
-    catalogLoading.hidden = true;
+    if (!keepCurrentTable) {
+      catalogLoading.hidden = true;
+    }
     catalogError.hidden = false;
-    catalogError.textContent = "No se pudo cargar el catálogo. Recargá la página para reintentar.";
+    catalogError.textContent = keepCurrentTable
+      ? "No se pudo actualizar. Se conservan los datos anteriores; podés reintentar."
+      : "No se pudo cargar el catálogo. Usá Actualizar para reintentar.";
+  } finally {
+    refreshCatalogButton.disabled = false;
+    refreshCatalogButton.textContent = originalButtonText;
+    catalogContent.removeAttribute("aria-busy");
   }
+}
+
+function updateMovementProductOptions(products) {
+  const options = document.createDocumentFragment();
+  const allProducts = document.createElement("option");
+  allProducts.value = "";
+  allProducts.textContent = "Todos los productos";
+  options.append(allProducts);
+  for (const product of products) {
+    const option = document.createElement("option");
+    option.value = product.product_id;
+    option.textContent = [
+      product.name,
+      product.brand,
+      product.variant,
+      product.presentation,
+    ].filter(Boolean).join(" · ");
+    options.append(option);
+  }
+  movementProduct.replaceChildren(options);
+  const selectedProduct = manualProduct.value;
+  const manualOptions = document.createDocumentFragment();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Seleccioná un producto";
+  manualOptions.append(placeholder);
+  for (const product of products) {
+    const option = document.createElement("option");
+    option.value = product.product_id;
+    option.textContent = [
+      product.name,
+      product.brand,
+      product.variant,
+      product.presentation,
+    ].filter(Boolean).join(" · ");
+    option.dataset.unit = product.stock_unit || "unit";
+    manualOptions.append(option);
+  }
+  manualProduct.replaceChildren(manualOptions);
+  if (products.some((product) => product.product_id === selectedProduct)) {
+    manualProduct.value = selectedProduct;
+  }
+  updateManualUnit();
+  state.movementProductOptionsLoaded = true;
+}
+
+function updateManualUnit() {
+  const productOption = manualProduct.selectedOptions[0];
+  const unit = productOption?.dataset.unit || "unit";
+  const option = document.createElement("option");
+  option.value = unit;
+  option.textContent = unit === "unit" ? "Unidades" : unit;
+  manualUnit.replaceChildren(option);
 }
 
 function showFeedback(message) {
@@ -383,6 +558,7 @@ function renderPending(operation) {
     (state.failureOperationId === null || failureStillApplies)
   ) {
     state.operation = { operation_id: operation.operation_id };
+    updateDemoButton();
     return;
   }
   if (!failureStillApplies) {
@@ -413,6 +589,62 @@ function renderPending(operation) {
   state.pollDelayMs = POLL_INTERVAL_MS;
 }
 
+manualProduct.addEventListener("change", updateManualUnit);
+
+manualOperationForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (
+    !state.manualOperationEnabled || state.resolving || state.operation ||
+    state.creatingManual
+  ) {
+    return;
+  }
+  const values = Object.fromEntries(new FormData(manualOperationForm));
+  const quantity = Number(values.quantity);
+  if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+    manualOperationFeedback.hidden = false;
+    manualOperationFeedback.textContent = "Ingresá una cantidad entera mayor que cero.";
+    return;
+  }
+  manualSubmit.disabled = true;
+  state.creatingManual = true;
+  updateDemoButton();
+  manualOperationFeedback.hidden = true;
+  enqueue(async () => {
+    try {
+      const response = await fetch("/api/v1/demo/manual-operation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({
+          product_id: values.product_id,
+          operation: values.operation,
+          quantity,
+          unit: values.unit,
+        }),
+      });
+      const body = await readJson(response);
+      if (response.status === 201 && body?.status === "created") {
+        showFeedback("Operación preparada para confirmar");
+        await fetchCycleStatus();
+      } else {
+        manualOperationFeedback.hidden = false;
+        manualOperationFeedback.textContent = body?.detail ||
+          (response.status === 409
+            ? "Ya hay una operación en curso o pendiente."
+            : "No se pudo preparar la operación manual.");
+        await fetchCycleStatus();
+      }
+    } catch {
+      manualOperationFeedback.hidden = false;
+      manualOperationFeedback.textContent = "No se pudo conectar para preparar la operación.";
+    } finally {
+      state.creatingManual = false;
+      updateDemoButton();
+    }
+  });
+});
+
 async function readJson(response) {
   if (response.status === 204) {
     return null;
@@ -436,6 +668,7 @@ function cycleSignature(status) {
 }
 
 function renderStatus(status) {
+  state.phase = status.phase;
   const pending = status.pending_operation;
   const pendingId = pending && pending.operation_id;
   if (state.failureOperationId !== null && state.failureOperationId !== pendingId) {
@@ -549,9 +782,9 @@ async function resolveOperation(action) {
       updateDemoButton();
       await fetchCycleStatus();
       if (state.demoEnabled) {
-        await loadDemoCatalog();
+        await loadDemoCatalog({ preserveCurrent: true });
         if (action === "confirm") {
-          await loadDemoMovements();
+          await loadDemoMovements({ preserveCurrent: true });
         }
       }
     }
@@ -613,14 +846,43 @@ generateDemoOrderButton.addEventListener("click", () => {
 for (const button of navigationButtons) {
   button.addEventListener("click", () => {
     selectView(button.dataset.view);
+    if (button.dataset.view === "catalog-view" && state.demoEnabled) {
+      enqueue(() => loadDemoCatalog({ preserveCurrent: true }));
+    }
     if (button.dataset.view === "movements-view" && state.demoEnabled) {
-      enqueue(loadDemoMovements);
+      enqueue(() => loadDemoMovements({ preserveCurrent: true }));
     }
   });
 }
 
+refreshCatalogButton.addEventListener("click", () => {
+  enqueue(() => loadDemoCatalog({ preserveCurrent: true }));
+});
+
 refreshMovementsButton.addEventListener("click", () => {
-  enqueue(loadDemoMovements);
+  enqueue(() => loadDemoMovements({ preserveCurrent: true }));
+});
+
+catalogFilters.addEventListener("submit", (event) => {
+  event.preventDefault();
+  enqueue(() => loadDemoCatalog({ preserveCurrent: true }));
+});
+
+catalogFilters.addEventListener("reset", () => {
+  window.setTimeout(() => {
+    enqueue(() => loadDemoCatalog({ preserveCurrent: true }));
+  }, 0);
+});
+
+movementFilters.addEventListener("submit", (event) => {
+  event.preventDefault();
+  enqueue(() => loadDemoMovements({ preserveCurrent: true }));
+});
+
+movementFilters.addEventListener("reset", () => {
+  window.setTimeout(() => {
+    enqueue(() => loadDemoMovements({ preserveCurrent: true }));
+  }, 0);
 });
 
 renderLoading();

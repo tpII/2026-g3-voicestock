@@ -1,11 +1,11 @@
 """Apply confirmed demo operations to the isolated SQLite database."""
 
-import sqlite3
 from pathlib import Path
 
 from pi.inventory import InventoryService, StockStatus
 from pi.movement_history import MovementOrigin, SQLiteMovementRecorder
 from pi.pending_operation.executor import ExecutionResult, ExecutionStatus
+from pi.pending_operation.origin import PendingOperationOrigin
 from pi.pending_operation.view import PendingOperationView
 from pi.storage import connect, transaction
 
@@ -30,10 +30,17 @@ class DemoInventoryExecutor:
         connection = connect(self._database_path)
         try:
             with transaction(connection):
-                product_id = _product_id_for_name(connection, operation.product)
+                product_id = operation.product_id
+                if product_id is None:
+                    raise ValueError("pending operation has no catalog product id")
                 recorder = SQLiteMovementRecorder(connection)
+                origin = (
+                    MovementOrigin.MANUAL_ADJUSTMENT
+                    if operation.origin is PendingOperationOrigin.MANUAL
+                    else MovementOrigin.VOICE_OPERATION
+                )
                 existing = recorder.find_by_causation(
-                    MovementOrigin.VOICE_OPERATION,
+                    origin,
                     operation.operation_id,
                 )
                 if existing is not None:
@@ -60,22 +67,20 @@ class DemoInventoryExecutor:
                     unit=unit,
                     quantity_before=before.quantity,
                     quantity_after=after.quantity,
-                    origin=MovementOrigin.VOICE_OPERATION,
-                    operation_id=operation.operation_id,
+                    origin=origin,
+                    operation_id=(
+                        operation.operation_id
+                        if origin is MovementOrigin.VOICE_OPERATION
+                        else None
+                    ),
                     causation_key=operation.operation_id,
-                    cause={"recognized_text": operation.recognized_text},
+                    cause=(
+                        {"recognized_text": operation.recognized_text}
+                        if origin is MovementOrigin.VOICE_OPERATION
+                        else {"reason": "Ajuste manual desde la aplicación web"}
+                    ),
                 )
         finally:
             connection.close()
 
         return ExecutionResult(ExecutionStatus.SUCCESS)
-
-
-def _product_id_for_name(connection: sqlite3.Connection, name: str) -> str:
-    rows = connection.execute(
-        "SELECT product_id FROM catalog_products WHERE name = ? AND retired = 0",
-        (name,),
-    ).fetchall()
-    if len(rows) != 1:
-        raise ValueError(f"demo product name {name!r} is not uniquely identified")
-    return rows[0][0]

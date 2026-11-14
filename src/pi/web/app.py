@@ -36,7 +36,16 @@ class DemoOrderPort(Protocol):
 class DemoCatalogPort(Protocol):
     """Read catalog rows for the local demonstration page."""
 
-    def list_products(self, search: str | None = None) -> list[dict[str, str | None]]:
+    def list_products(
+        self,
+        search: str | None = None,
+        *,
+        name: str | None = None,
+        brand: str | None = None,
+        category: str | None = None,
+        variant: str | None = None,
+        presentation: str | None = None,
+    ) -> list[dict[str, str | None]]:
         """Return demo product identity fields."""
 
 
@@ -172,9 +181,23 @@ def create_app(
         @app.get("/api/v1/demo/catalog")
         def read_demo_catalog(
             search: str | None = None,
+            name: str | None = None,
+            brand: str | None = None,
+            category: str | None = None,
+            variant: str | None = None,
+            presentation: str | None = None,
         ) -> dict[str, list[dict[str, str | None]]]:
             """Read the local demo catalog from its SQLite database."""
-            return {"products": demo_catalog_port.list_products(search)}
+            return {
+                "products": demo_catalog_port.list_products(
+                    search,
+                    name=name,
+                    brand=brand,
+                    category=category,
+                    variant=variant,
+                    presentation=presentation,
+                )
+            }
 
     if demo_inventory_port is not None:
 

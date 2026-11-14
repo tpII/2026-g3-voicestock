@@ -158,7 +158,8 @@ catalog product. It goes through the same validation, pending operation,
 confirmation and cancellation flow as the test order. A confirmed manual
 change is recorded as a `manual_adjustment` movement without a voice operation
 id; cancelling it leaves stock and history unchanged.
-The catalog can be searched by product attributes and filtered by stock range.
+The catalog can be filtered by product name, brand, category, variant,
+presentation and stock range. Multiple filters can be applied together.
 The movement page filters by product, movement direction and date interval;
 these filters are applied by the local SQLite query and do not change stored
 data or the pending-operation flow.

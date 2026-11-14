@@ -282,9 +282,10 @@ async function loadDemoCatalog({ preserveCurrent = false } = {}) {
   }
   try {
     const params = formQuery(catalogFilters);
-    const search = params.get("search") || "";
     const catalogParams = new URLSearchParams();
-    if (search) catalogParams.set("search", search);
+    for (const key of ["name", "brand", "category", "variant", "presentation"]) {
+      if (params.has(key)) catalogParams.set(key, params.get(key));
+    }
     const catalogQuery = catalogParams.toString();
     const catalogEndpoint = catalogQuery
       ? `/api/v1/demo/catalog?${catalogQuery}`
@@ -295,12 +296,16 @@ async function loadDemoCatalog({ preserveCurrent = false } = {}) {
     }
     const body = await readJson(response);
     let products = body && Array.isArray(body.products) ? body.products : [];
-    if (!state.movementProductOptionsLoaded && !search) {
+    if (!state.movementProductOptionsLoaded && !catalogParams.size) {
       updateMovementProductOptions(products);
+    }
+    const inventoryParams = new URLSearchParams();
+    for (const key of ["minimum", "maximum"]) {
+      if (params.has(key)) inventoryParams.set(key, params.get(key));
     }
     const inventoryResponse = state.demoInventoryEnabled
       ? await fetch(
-          `/api/v1/demo/inventory${params.size ? `?${params}` : ""}`,
+          `/api/v1/demo/inventory${inventoryParams.size ? `?${inventoryParams}` : ""}`,
           { cache: "no-store" },
         )
       : null;

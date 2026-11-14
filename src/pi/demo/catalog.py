@@ -11,19 +11,31 @@ _SEARCH_ATTRIBUTES = ("name", "brand", "category", "variant", "presentation")
 def _search_predicate(
     search: str | None,
     prefix: str = "",
+    filters: dict[str, str | None] | None = None,
 ) -> tuple[str, tuple[str, ...]]:
     """Build a bound SQL predicate for literal product-attribute matching."""
-    if search is None or not search.strip():
-        return "", ()
-    escaped = (
-        search.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    )
-    pattern = f"%{escaped}%"
-    predicates = " OR ".join(
-        f"COALESCE({prefix}{attribute}, '') LIKE ? ESCAPE '\\'"
-        for attribute in _SEARCH_ATTRIBUTES
-    )
-    return f" AND ({predicates})", (pattern,) * len(_SEARCH_ATTRIBUTES)
+
+    def pattern(value: str) -> str:
+        escaped = (
+            value.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        )
+        return f"%{escaped}%"
+
+    clauses: list[str] = []
+    parameters: list[str] = []
+    if search and search.strip():
+        predicates = " OR ".join(
+            f"COALESCE({prefix}{attribute}, '') LIKE ? ESCAPE '\\'"
+            for attribute in _SEARCH_ATTRIBUTES
+        )
+        clauses.append(f"({predicates})")
+        parameters.extend([pattern(search)] * len(_SEARCH_ATTRIBUTES))
+    for attribute in _SEARCH_ATTRIBUTES:
+        value = (filters or {}).get(attribute)
+        if value and value.strip():
+            clauses.append(f"COALESCE({prefix}{attribute}, '') LIKE ? ESCAPE '\\'")
+            parameters.append(pattern(value))
+    return (" AND " + " AND ".join(clauses) if clauses else "", tuple(parameters))
 
 
 def matching_product_ids(
@@ -47,11 +59,30 @@ class DemoCatalogReader:
     def __init__(self, database_path: Path) -> None:
         self._database_path = database_path
 
-    def list_products(self, search: str | None = None) -> list[dict[str, str | None]]:
+    def list_products(
+        self,
+        search: str | None = None,
+        *,
+        name: str | None = None,
+        brand: str | None = None,
+        category: str | None = None,
+        variant: str | None = None,
+        presentation: str | None = None,
+    ) -> list[dict[str, str | None]]:
         """Return active demo beverages matching an optional literal search."""
         connection = connect(self._database_path)
         try:
-            predicate, parameters = _search_predicate(search, "product.")
+            predicate, parameters = _search_predicate(
+                search,
+                "product.",
+                {
+                    "name": name,
+                    "brand": brand,
+                    "category": category,
+                    "variant": variant,
+                    "presentation": presentation,
+                },
+            )
             query = """
                 SELECT product.product_id, product.name, product.brand,
                        product.category, product.variant, product.presentation,

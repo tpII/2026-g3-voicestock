@@ -2,8 +2,8 @@
 
 from pathlib import Path
 
-from pi.demo.catalog import matching_product_ids
 from pi.inventory import InventoryService
+from pi.product_catalog import ProductCatalog
 from pi.storage import connect
 
 
@@ -12,6 +12,7 @@ class DemoInventoryReader:
 
     def __init__(self, database_path: Path) -> None:
         self._database_path = database_path
+        self._catalog = ProductCatalog(database_path)
 
     def list_inventory(
         self,
@@ -23,7 +24,11 @@ class DemoInventoryReader:
         connection = connect(self._database_path)
         try:
             levels = InventoryService(connection).list_stock()
-            matching_ids = matching_product_ids(connection, search)
+            matching_ids = (
+                {row["product_id"] for row in self._catalog.list_products(search)}
+                if search and search.strip()
+                else None
+            )
             return [
                 {
                     "product_id": level.product_id,

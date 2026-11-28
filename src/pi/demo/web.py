@@ -2,11 +2,9 @@
 
 import os
 
-from pi.demo.catalog import DemoCatalogReader
 from pi.demo.database import (
     COCA_COLA_ZERO_ID,
     default_demo_database_path,
-    load_demo_products,
     open_demo_database,
 )
 from pi.demo.executor import DemoInventoryExecutor
@@ -14,8 +12,9 @@ from pi.demo.inventory import DemoInventoryReader
 from pi.demo.manual import DemoManualOperationCreator
 from pi.demo.movements import DemoMovementReader
 from pi.demo.order import DemoInterpretationClient, DemoOrderGenerator
-from pi.operation_contract import InMemoryProductResolver, OperationValidator
+from pi.operation_contract import OperationValidator
 from pi.pending_operation import PendingOperationFlow
+from pi.product_catalog import ProductCatalog
 from pi.web.app import create_app
 from pi.web.server import run_server
 from pi.web.settings import WebServerSettings
@@ -30,12 +29,11 @@ def main() -> None:
     connection = open_demo_database(database_path)
     flow: PendingOperationFlow | None = None
     try:
-        products = load_demo_products(connection)
-        resolver = InMemoryProductResolver(products)
-        validator = OperationValidator(resolver)
-        coca_zero = next(
-            product for product in products if product.product_id == COCA_COLA_ZERO_ID
-        )
+        catalog = ProductCatalog(database_path)
+        validator = OperationValidator(catalog)
+        coca_zero = catalog.get_product(COCA_COLA_ZERO_ID)
+        if coca_zero is None:
+            raise RuntimeError("the demo catalog is missing the test product")
         flow = PendingOperationFlow(
             DemoInterpretationClient(coca_zero),
             validator,
@@ -46,13 +44,13 @@ def main() -> None:
             resolution_port=flow.resolution_port,
             status_port=flow,
             demo_order_port=DemoOrderGenerator(flow),
-            demo_catalog_port=DemoCatalogReader(database_path),
+            demo_catalog_port=catalog,
             demo_inventory_port=DemoInventoryReader(database_path),
             demo_movement_port=DemoMovementReader(database_path),
             demo_manual_operation_port=DemoManualOperationCreator(
                 flow,
                 validator,
-                products,
+                catalog,
             ),
         )
         settings = WebServerSettings(

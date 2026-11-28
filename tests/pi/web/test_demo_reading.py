@@ -1,17 +1,85 @@
 """Exercise the demo catalog and stock API against an isolated database."""
 
+from contextlib import closing
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 import pytest
 
-from pi.demo.catalog import DemoCatalogReader
 from pi.demo.inventory import DemoInventoryReader
 from pi.demo.movements import DemoMovementReader
-from pi.storage import apply_migrations, connect
+from pi.movement_history import SQLiteMovementRecorder
+from pi.operation_contract import ProductQuery, ResolutionStatus
+from pi.product_catalog import ProductCatalog
+from pi.storage import apply_migrations, connect, transaction
 from pi.web.app import create_app
 
 pytestmark = pytest.mark.anyio
+
+
+def test_movement_filters_combine_in_history_and_preserve_all_matches(
+    database: Path,
+) -> None:
+    with closing(connect(database)) as connection, transaction(connection):
+        latest_id = None
+        for product_id, delta, day in [
+            ("zero", -1, 1),
+            ("zero", -1, 3),
+            ("original", -1, 2),
+            ("zero", 1, 2),
+            *[("zero", -1, 2)] * 51,
+        ]:
+            recorded_at = datetime(2026, 1, day, 23, 59, tzinfo=UTC)
+            recorder = SQLiteMovementRecorder(
+                connection, clock=lambda moment=recorded_at: moment
+            )
+            latest_id = recorder.record(
+                product_id=product_id,
+                delta=delta,
+                unit="unit",
+                quantity_before=8,
+                quantity_after=8 + delta,
+                origin="manual_adjustment",
+                cause={"reason": "Test"},
+            ).movement.movement_id
+
+    reader = DemoMovementReader(database)
+    matches = reader.list_movements("zero", "remove", "2026-01-02", "2026-01-02")
+    assert len({row["movement_id"] for row in matches}) == len(matches) == 51
+    assert matches[0]["movement_id"] == latest_id
+    assert all(
+        row["product_id"] == "zero"
+        and row["variant"] == "Zero"
+        and row["delta"] == -1
+        and str(row["recorded_at"]).startswith("2026-01-02")
+        for row in matches
+    )
+    assert reader.list_movements("original", "add") == []
+
+
+def test_movement_keeps_retired_product_details_and_original_operation_id(
+    database: Path,
+) -> None:
+    with closing(connect(database)) as connection, transaction(connection):
+        SQLiteMovementRecorder(connection).record(
+            product_id="retired",
+            delta=-1,
+            unit="unit",
+            quantity_before=6,
+            quantity_after=5,
+            origin="voice_operation",
+            operation_id="original-operation",
+            cause={"recognized_text": "Quitá un agua"},
+        )
+
+    assert ProductCatalog(database).list_products(name="agua") == []
+    [movement] = DemoMovementReader(database).list_movements(product_id="retired")
+    assert movement["product"] == "Agua"
+    assert movement["brand"] == "Marca B"
+    assert movement["variant"] == "Sin gas"
+    assert movement["presentation"] == "1 L"
+    assert movement["operation_id"] == "original-operation"
 
 
 @pytest.fixture
@@ -50,7 +118,7 @@ def database(tmp_path: Path) -> Path:
 @pytest.fixture
 async def client(database: Path):
     app = create_app(
-        demo_catalog_port=DemoCatalogReader(database),
+        demo_catalog_port=ProductCatalog(database),
         demo_inventory_port=DemoInventoryReader(database),
         demo_movement_port=DemoMovementReader(database),
     )
@@ -75,7 +143,20 @@ async def test_catalog_search_and_empty_results(client: httpx.AsyncClient) -> No
         "/api/v1/demo/catalog",
         params={"name": "cola", "brand": "Marca A", "variant": "zero"},
     )
-    assert [row["product_id"] for row in combined.json()["products"]] == ["zero"]
+    assert combined.status_code == 200
+    assert combined.json() == {
+        "products": [
+            {
+                "product_id": "zero",
+                "name": "Cola",
+                "brand": "Marca A",
+                "category": "Gaseosas",
+                "variant": "Zero",
+                "presentation": "2 L",
+                "stock_unit": "unit",
+            }
+        ]
+    }
     no_match = await client.get(
         "/api/v1/demo/catalog", params={"brand": "Marca A", "variant": "sin gas"}
     )
@@ -129,8 +210,46 @@ async def test_reading_and_filtering_leave_stock_and_history_unchanged(
     connection.close()
 
 
+async def test_movement_endpoint_preserves_history_and_returns_historical_balance(
+    client: httpx.AsyncClient, database: Path
+) -> None:
+    with closing(connect(database)) as connection:
+        with transaction(connection):
+            movement = (
+                SQLiteMovementRecorder(connection)
+                .record(
+                    product_id="zero",
+                    delta=2,
+                    unit="unit",
+                    quantity_before=6,
+                    quantity_after=8,
+                    origin="manual_adjustment",
+                    cause={"reason": "Test"},
+                )
+                .movement
+            )
+            connection.execute(
+                "UPDATE inventory_stock SET quantity = 11 WHERE product_id = 'zero'"
+            )
+        before = connection.execute("SELECT * FROM inventory_movements").fetchall()
+        response = await client.get(
+            "/api/v1/demo/movements", params={"product_id": "zero"}
+        )
+
+        assert response.status_code == 200
+        [row] = response.json()["movements"]
+        assert row["movement_id"] == movement.movement_id
+        assert row["quantity_after"] == 8
+        assert (
+            connection.execute("SELECT * FROM inventory_movements").fetchall() == before
+        )
+        assert connection.execute(
+            "SELECT quantity FROM inventory_stock WHERE product_id = 'zero'"
+        ).fetchone() == (11,)
+
+
 def test_demo_readers_filter_without_changing_inventory(database: Path) -> None:
-    catalog = DemoCatalogReader(database)
+    catalog = ProductCatalog(database)
     inventory = DemoInventoryReader(database)
     assert [row["product_id"] for row in catalog.list_products("zero")] == ["zero"]
     assert catalog.list_products("%") == []
@@ -160,10 +279,31 @@ def test_demo_readers_filter_without_changing_inventory(database: Path) -> None:
     connection.close()
 
 
+def test_catalog_listing_and_resolution_agree_on_active_products(
+    database: Path,
+) -> None:
+    catalog = ProductCatalog(database)
+    resolved = catalog.resolve(ProductQuery(name="cola", variant="zero"))
+    assert resolved.status is ResolutionStatus.IDENTIFIED
+    assert resolved.product == catalog.get_product("zero")
+    assert resolved.product is not None
+    assert [row["product_id"] for row in catalog.list_products(variant="zero")] == [
+        resolved.product.product_id
+    ]
+    assert catalog.resolve(ProductQuery(name="cola")).status is (
+        ResolutionStatus.AMBIGUOUS
+    )
+    assert catalog.list_products(name="agua") == []
+    assert catalog.get_product("retired") is None
+    assert catalog.resolve(ProductQuery(name="agua")).status is ResolutionStatus.UNKNOWN
+
+
 def test_catalog_route_combines_product_filters(database: Path) -> None:
-    app = create_app(demo_catalog_port=DemoCatalogReader(database))
+    app = create_app(demo_catalog_port=ProductCatalog(database))
     endpoint = next(
-        route.endpoint for route in app.routes if route.path == "/api/v1/demo/catalog"
+        route.endpoint
+        for route in app.routes
+        if getattr(route, "path", None) == "/api/v1/demo/catalog"
     )
     result = endpoint(name="cola", brand="marca a", variant="zero")
     assert [product["product_id"] for product in result["products"]] == ["zero"]

@@ -1,7 +1,8 @@
 """Create manual inventory operations through the regular validator and flow."""
 
-from pi.operation_contract import CatalogProduct, OperationValidator, ValidatedOperation
+from pi.operation_contract import OperationValidator, ValidatedOperation
 from pi.pending_operation import ManualOperationResult, PendingOperationFlow
+from pi.product_catalog import ProductCatalog
 from shared.operation_contract import CONTRACT_VERSION
 
 
@@ -12,17 +13,17 @@ class DemoManualOperationCreator:
         self,
         flow: PendingOperationFlow,
         validator: OperationValidator,
-        products: tuple[CatalogProduct, ...],
+        catalog: ProductCatalog,
     ) -> None:
         self._flow = flow
         self._validator = validator
-        self._products = {product.product_id: product for product in products}
+        self._catalog = catalog
 
     def create_manual_operation(
         self, product_id: str, operation: str, quantity: int, unit: str
     ) -> ManualOperationResult:
         """Validate catalog identity and offer one operation for confirmation."""
-        product = self._products.get(product_id)
+        product = self._catalog.get_product(product_id)
         if product is None:
             return ManualOperationResult("invalid_operation", "Producto desconocido.")
 

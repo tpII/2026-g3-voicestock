@@ -1,10 +1,9 @@
-"""Seed and read the isolated SQLite database used by the local web demo."""
+"""Seed the isolated SQLite database used by the local web demo."""
 
 import os
 import sqlite3
 from pathlib import Path
 
-from pi.operation_contract import CatalogProduct
 from pi.storage import open_database, transaction
 
 DEMO_DATABASE_ENV = "VOICESTOCK_DEMO_DATABASE"
@@ -136,26 +135,3 @@ def open_demo_database(path: Path | None = None) -> sqlite3.Connection:
         connection.close()
         raise
     return connection
-
-
-def load_demo_products(connection: sqlite3.Connection) -> tuple[CatalogProduct, ...]:
-    """Read active product identity fields from the demo database."""
-    rows = connection.execute(
-        """
-        SELECT product_id, name, brand, variant, presentation, stock_unit
-        FROM catalog_products
-        WHERE retired = 0 AND name IS NOT NULL
-        ORDER BY product_id
-        """
-    ).fetchall()
-    return tuple(
-        CatalogProduct(
-            product_id=row[0],
-            name=row[1],
-            brand=row[2],
-            variant=row[3],
-            presentation=row[4],
-            units=(row[5],),
-        )
-        for row in rows
-    )

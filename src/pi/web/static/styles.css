@@ -284,6 +284,14 @@ body {
   margin-bottom: 24px;
 }
 
+.pending-navigation:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
 .workspace-message,
 .empty-state {
   margin: 12vh auto 0;

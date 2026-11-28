@@ -22,6 +22,13 @@
           <button type="button" class="nav-button" data-view="movements-view" aria-controls="movements-view">Movimientos</button>
         </nav>
 
+        <div id="pending-navigation" class="pending-navigation" hidden>
+          <span role="status">Hay una operación pendiente.</span>
+          <button id="review-pending" type="button" class="button button-secondary">
+            Revisar operación
+          </button>
+        </div>
+
         <section id="demo-tools" class="demo-tools" aria-label="Herramientas de prueba" hidden>
           <div>
             <p class="eyebrow">Modo de prueba local</p>
@@ -166,6 +173,7 @@
             <p id="catalog-loading">Cargando productos del catálogo…</p>
             <p id="catalog-error" class="catalog-error" hidden></p>
             <p id="catalog-empty" hidden>No hay productos que coincidan con esos filtros.</p>
+            <p id="inventory-empty" role="status" hidden>El inventario todavía no tiene existencias registradas.</p>
             <div id="catalog-content" class="catalog-table-wrap" hidden>
               <table class="catalog-table">
                 <thead>

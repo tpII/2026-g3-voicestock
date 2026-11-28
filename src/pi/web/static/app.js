@@ -18,6 +18,7 @@ const catalogError = document.querySelector("#catalog-error");
 const catalogContent = document.querySelector("#catalog-content");
 const catalogRows = document.querySelector("#catalog-rows");
 const catalogEmpty = document.querySelector("#catalog-empty");
+const inventoryEmpty = document.querySelector("#inventory-empty");
 const catalogFilters = document.querySelector("#catalog-filters");
 const catalogSearch = document.querySelector("#catalog-search");
 const stockMinimum = document.querySelector("#stock-minimum");
@@ -34,6 +35,9 @@ const movementProduct = document.querySelector("#movement-product");
 const loadingMessage = document.querySelector("#loading-message");
 const systemMessage = document.querySelector("#system-message");
 const pendingOperationMessage = document.querySelector("#pending-operation-message");
+const pendingNavigation = document.querySelector("#pending-navigation");
+const reviewPending = document.querySelector("#review-pending");
+const operationView = document.querySelector("#operation-view");
 const emptyState = document.querySelector("#empty-state");
 const idleHeadline = document.querySelector("#operation-title");
 const idleDetail = document.querySelector("#idle-detail");
@@ -106,6 +110,7 @@ function setConnection(kind, label) {
 }
 
 function hidePanels() {
+  pendingNavigation.hidden = true;
   loadingMessage.hidden = true;
   systemMessage.hidden = true;
   pendingOperationMessage.hidden = true;
@@ -124,7 +129,18 @@ function selectView(viewId) {
       button.removeAttribute("aria-current");
     }
   }
+  updatePendingNavigation();
 }
+
+function updatePendingNavigation() {
+  pendingNavigation.hidden = pendingCard.hidden || !operationView.hidden;
+}
+
+reviewPending.addEventListener("click", () => {
+  selectView("operation-view");
+  confirmationMessage.setAttribute("tabindex", "-1");
+  confirmationMessage.focus();
+});
 
 function updateDemoButton() {
   if (!state.demoEnabled) {
@@ -270,6 +286,7 @@ async function loadDemoCatalog({ preserveCurrent = false } = {}) {
     preserveCurrent && !catalogContent.hidden && catalogRows.childElementCount > 0;
   catalogError.hidden = true;
   catalogEmpty.hidden = true;
+  inventoryEmpty.hidden = true;
   if (!keepCurrentTable) {
     catalogLoading.hidden = false;
     catalogContent.hidden = true;
@@ -319,7 +336,7 @@ async function loadDemoCatalog({ preserveCurrent = false } = {}) {
     const stockByProduct = new Map(
       inventory.map((level) => [level.product_id, level]),
     );
-    if (params.has("minimum") || params.has("maximum")) {
+    if (inventoryParams.size) {
       products = products.filter((product) => stockByProduct.has(product.product_id));
     }
     const rows = document.createDocumentFragment();
@@ -347,6 +364,12 @@ async function loadDemoCatalog({ preserveCurrent = false } = {}) {
     catalogLoading.hidden = true;
     catalogContent.hidden = products.length === 0;
     catalogEmpty.hidden = products.length !== 0;
+    inventoryEmpty.hidden = !(
+      products.length > 0 &&
+      inventoryParams.size === 0 &&
+      Array.isArray(inventoryBody?.inventory) &&
+      inventory.length === 0
+    );
     catalogEmpty.textContent = params.size
       ? "No hay productos que coincidan con esos filtros."
       : "El catálogo no tiene productos.";
@@ -571,6 +594,7 @@ function renderPending(operation) {
   }
   hidePanels();
   pendingCard.hidden = false;
+  updatePendingNavigation();
   pendingOperationMessage.hidden = false;
   if (failureStillApplies) {
     operationNotice.hidden = false;

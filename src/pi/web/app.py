@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
+from pi.catalog import CatalogSnapshotReader
 from pi.pending_operation import (
     ManualOperationResult,
     OperationCycleQueryPort,
@@ -98,6 +99,7 @@ def create_app(
     query_port: PendingOperationQueryPort | None = None,
     resolution_port: PendingOperationResolutionPort | None = None,
     status_port: OperationCycleQueryPort | None = None,
+    catalog_port: CatalogSnapshotReader | None = None,
     demo_order_port: DemoOrderPort | None = None,
     demo_catalog_port: DemoCatalogPort | None = None,
     demo_inventory_port: DemoInventoryPort | None = None,
@@ -117,6 +119,7 @@ def create_app(
     app.state.demo_inventory_port = demo_inventory_port
     app.state.demo_movement_port = demo_movement_port
     app.state.demo_manual_operation_port = demo_manual_operation_port
+    app.state.catalog_port = catalog_port
     register_exception_handlers(app)
     app.include_router(router)
 

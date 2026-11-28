@@ -1561,3 +1561,151 @@ conservó y seguía usable. `voicestock-hostapd.service` y
   versión posterior lo exige. Esta versión no lo exige para publicarse.
 - Publicar el tag y el GitHub Release cuando el número de versión y el
   merge a `develop` estén hechos. Esta entrada no los hace.
+
+## 08/11/2026
+
+### Persistencia del inventario y del historial (`InventoryPersistence`, `InventoryMovementHistory`)
+
+Entre el 04/11 y hoy se completaron las dos features de persistencia sobre
+la base SQLite de la Raspberry Pi, cada tarea en su PR:
+
+- IP-01 (#38): infraestructura común (`pi.storage`): ruta persistente por
+  defecto en `~/.local/share/voicestock/`, rechazo de rutas temporales y en
+  memoria, conexiones con claves foráneas y WAL, transacciones que abre el
+  llamador y un único orden de migraciones. Esquema de existencias: un
+  registro por producto, cantidad entera no negativa y unidad atada a la del
+  catálogo.
+- IP-02 (#40) y IP-03 (#41): consulta de existencias y modificación por
+  delta con un único `UPDATE` condicional. Dos cambios concurrentes no
+  pierden una actualización ni dejan stock negativo; se probó con
+  conexiones independientes en hilos.
+- IMH-01 (#43), IMH-02 (#45) e IMH-03 (#49): historial de solo agregado,
+  con origen, saldo anterior y posterior, motivo e idempotencia por causa,
+  y consultas paginadas por cursor.
+- IP-05 (#47) e IMH-04 (#50): documentación de las dos interfaces y
+  ADR-0014 (una sola base para catálogo, existencias e historial).
+- IP-04 (#52): carga inicial de 91 productos, 1198 unidades, sobre el
+  catálogo de `ProductCatalog` (#51). Comando
+  `voicestock-pi-database init | status`.
+
+Mientras ProductCatalog no existía se armó una tabla de productos mínima
+para que el stock tuviera a qué apuntar. #51 la extendió con las
+migraciones 4 y 5 sin tocar las anteriores, que era lo acordado.
+
+### Problemas encontrados
+
+- En SQLite una restricción `CHECK` que da `NULL` se considera cumplida.
+  La regla «la clave de causa de un movimiento de voz es su
+  `operation_id`» se escribió primero con `=` y dejaba pasar una clave
+  nula. Se corrigió con `IS` antes del merge.
+- `create_stock_record` informaba cualquier violación de integridad como
+  «el producto ya tiene stock». Una falla de escritura simulada lo mostró;
+  ahora solo informa eso si el registro existe y, si no, deja ver el error
+  real.
+- #46 y #48 eran PR apilados y se mergearon sobre sus ramas base, que para
+  ese momento ya estaban viejas: GitHub los mostró como mergeados, pero el
+  código no llegó a `develop`. Se detectó al revisar `develop` y se
+  volvieron a abrir como #49 y #50 sobre `develop`. Desde entonces los PR
+  van siempre contra `develop`.
+- El reloj de la Raspberry Pi estaba más de un día atrasado y el servicio
+  NTP está inactivo. Es la razón por la que el historial se ordena por una
+  secuencia de la base y no por la hora. Activar NTP requiere `sudo` y queda
+  para quien administra la placa; en modo operación la Pi no tiene Internet
+  de todos modos.
+
+### Validación en la Raspberry Pi
+
+Todo se probó en la placa, en un clon aparte del repositorio y sin tocar el
+del equipo hasta que estuvo mergeado. La suite completa pasó en la Pi
+(882 pruebas), también sobre el disco USB en lugar de `/tmp`, que en la Pi
+es `tmpfs`. La base real quedó creada en
+`~/.local/share/voicestock/voicestock.sqlite3` con el esquema 5, el
+catálogo y las existencias iniciales.
+
+La prueba de persistencia tras reinicio
+([TC-PER-001](../testing/raspberry-validation/test-cases/TC-PER-001.md),
+para IP-06 e IMH-05) escribió cambios conocidos en una base de validación
+aparte, en la misma carpeta persistente: el historial no se puede borrar y
+no correspondía dejar movimientos de voz inventados en la base real, que
+solo se leyó. Después de reiniciar el proceso y después de que Juan
+reinició la placa, las existencias, los 93 movimientos campo por campo, las
+consultas por producto, operación, origen e intervalo y las páginas del
+cursor coincidieron con lo guardado, y repetir las causas de voz no creó
+duplicados. Las dos bases tenían el mismo SHA-256 antes y después del
+reinicio. El punto de acceso y Tailscale volvieron solos. Resultado en
+[EX-TC-PER-001-20261108-01](../testing/raspberry-validation/executions/EX-TC-PER-001-20261108-01.md).
+
+### Catálogo persistente (`ProductCatalog`, #51)
+
+El mismo día quedó el catálogo que esa carga inicial usa. Los commits son
+`3073e4d` y `1b7facf`, mergeados en #51 (`5cb6c24`).
+
+La identidad sigue siendo ADR-0006: `name`, `brand`, `variant` y
+`presentation`, normalizados, sin desempate. `product_id` es opaco y no se
+reutiliza. La categoría no identifica al producto. Los alias son frases
+para quien interpreta; el resolver de la Pi no los usa como clave.
+
+Las migraciones 4 y 5 extienden `catalog_products` y agregan categorías y
+alias. Las migraciones 1 a 3 no se reescribieron. Una fila anterior sin
+nombre queda provisional y no entra al catálogo activo. El alta es una
+transacción: si el producto no se puede identificar con sus propios
+atributos, no se confirma. El retiro es lógico y exige stock ausente o en
+cero. El stock y el historial de ese id se conservan.
+
+La semilla es fija: 8 categorías, 91 productos y 21 alias. Los 26 ids
+originales conservan sus atributos. `load_initial_catalog` no abre la base,
+no aplica migraciones y no escribe existencias.
+
+## 25/11/2026
+
+### Integración del catálogo en el runtime de la Pi (`497ba6f`)
+
+`voicestock-pi` dejó de pedir `--catalog`. Valida con
+`OpeningProductResolver`, que abre una conexión SQLite en el hilo que
+resuelve, delega en `SqliteProductResolver` y la cierra, también si falla.
+`check_same_thread` sigue activo. Al arrancar, el proceso migra la base de
+`VOICESTOCK_DATABASE` o `~/.local/share/voicestock/voicestock.sqlite3`,
+exige al menos un producto activo y cierra esa conexión. No carga la
+semilla ni repone el stock. Si el catálogo está vacío, sale con código 1
+antes de abrir el micrófono y el GPIO.
+
+`GET /api/v1/catalog` publica el snapshot activo de esa misma base. El
+`ETag` es la revisión SHA-256. `If-None-Match` responde `304` sin cuerpo
+cuando coincide. El contrato de la operación no lleva la revisión.
+
+### Sincronización en la PC (`d0720e8`)
+
+Con `VOICESTOCK_AUDIO_PIPELINE=groq`, la PC pide ese endpoint antes de
+Whisper y del modelo. `VOICESTOCK_PI_URL` apunta a la Pi; el default es
+`http://192.168.50.1:8000`. El timeout de ese GET es
+`VOICESTOCK_CATALOG_TIMEOUT_SECONDS` (5). Ya no hace falta
+`VOICESTOCK_CATALOG_PATH` en ese modo.
+
+El primer pedido no manda `If-None-Match`. Un `200` se valida y reemplaza
+juntos el prompt y el matcher local. Un `304` reutiliza ese par. Los alias
+entran al prompt como frases; el contrato lleva atributos canónicos y no
+un `product_id`. Si la Pi no responde, el cuerpo es inválido o el `ETag` no
+coincide, el audio termina en `catalog_unavailable`, sin transcripción y
+sin operación pendiente. El snapshot anterior queda en memoria y no se usa
+para ese audio. El pedido siguiente vuelve a sincronizar. El servidor de
+la PC puede arrancar con la Pi apagada. El modo `stub` no consulta el
+catálogo.
+
+La decisión quedó en ADR-0016. ADR-0015 no se reescribió: describe el
+momento en que el runtime todavía leía JSON.
+
+### Qué se verificó y qué no
+
+La suite automática se ejecutó en la máquina de desarrollo el 25/11, con
+`ruff format --check`, `ruff check` y `pytest`. En esa corrida pasaron 913
+pruebas y falló una ajena al catálogo:
+`tests/integration/test_pi_pc_roundtrip.py::test_refused_connection_is_reported`,
+porque un puerto local cerrado se informó como `timeout` y el test espera
+`connection_failed`. No es una corrida de CI publicada en el repositorio.
+
+La persistencia de stock e historial en la placa sigue siendo la de
+[EX-TC-PER-001-20261108-01](../testing/raspberry-validation/executions/EX-TC-PER-001-20261108-01.md).
+La sincronización HTTP del catálogo entre Pi y PC no tiene ejecución física.
+El procedimiento, sin resultados, está en
+[la validación de integración](../testing/product-catalog-integration.md).
+Confirmar una operación de voz sigue sin escribir stock.

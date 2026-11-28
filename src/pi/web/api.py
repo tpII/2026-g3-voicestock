@@ -8,8 +8,10 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from pi.pending_operation.resolution import ResolutionResult, ResolutionStatus
+from pi.web.conditional import if_none_match_is_current, quoted_etag
 from pi.web.dependencies import (
     APIError,
+    CatalogPortDep,
     QueryPortDep,
     ResolutionPortDep,
     StatusPortDep,
@@ -17,6 +19,7 @@ from pi.web.dependencies import (
     validated_operation_id,
 )
 from pi.web.schemas import (
+    CatalogSnapshotResponse,
     PendingOperationResponse,
     ResolutionResponse,
     SystemStatusResponse,
@@ -57,6 +60,24 @@ def resolution_http_response(result: ResolutionResult) -> JSONResponse:
         status_code=_HTTP_STATUS[result.status],
         content=body.model_dump(mode="json"),
     )
+
+
+@router.get("/catalog")
+async def read_catalog(request: Request, catalog_port: CatalogPortDep) -> Response:
+    """Return the active catalog, or 304 when ``If-None-Match`` is current.
+
+    The handler stays on the server thread. The integrated runtime opens a
+    SQLite connection inside ``read_snapshot`` and closes it before returning.
+    A reader that already owns a connection must have opened it on this thread.
+    """
+    snapshot = catalog_port.read_snapshot()
+    headers = {**NO_STORE, "ETag": quoted_etag(snapshot.revision)}
+    if if_none_match_is_current(
+        request.headers.get("if-none-match"), snapshot.revision
+    ):
+        return Response(status_code=304, headers=headers)
+    body = CatalogSnapshotResponse.from_snapshot(snapshot)
+    return JSONResponse(content=body.model_dump(mode="json"), headers=headers)
 
 
 @router.get("/system-status")

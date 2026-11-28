@@ -10,6 +10,7 @@ from threading import Barrier
 
 import pytest
 
+from pi.catalog import CatalogService, Category, Product
 from pi.demo.executor import DemoInventoryExecutor
 from pi.demo.manual import DemoManualOperationCreator
 from pi.demo.order import DemoInterpretationClient
@@ -32,10 +33,10 @@ def database(tmp_path: Path) -> Path:
     path = tmp_path / "manual.sqlite3"
     with closing(connect(path)) as connection:
         apply_migrations(connection)
-        connection.execute(
-            "INSERT INTO catalog_products (product_id, name, brand, stock_unit) "
-            "VALUES (?, ?, ?, 'unit')",
-            (PRODUCT.product_id, PRODUCT.name, PRODUCT.brand),
+        catalog = CatalogService(connection)
+        catalog.add_category(Category("gaseosas", "Gaseosas"))
+        catalog.add_product(
+            Product(PRODUCT.product_id, PRODUCT.name, "gaseosas", brand=PRODUCT.brand)
         )
         connection.execute(
             "INSERT INTO inventory_stock (product_id, quantity, unit) "

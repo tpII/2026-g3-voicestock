@@ -137,13 +137,14 @@ To exercise the page with the real `PendingOperationFlow` and no microphone,
 PC server, GPIO or production database, run:
 
 ```bash
-voicestock-pi-demo-web
+voicestock-pi --demo
 ```
 
 Open `http://127.0.0.1:8124/`, then select **Generar pedido de prueba**. The
 demo database is created and migrated automatically at
-`var/demo/voicestock.sqlite3` in the repository. It is separate from the
-operator database.
+`var/demo/voicestock-catalog.sqlite3` in the repository. It is separate from the
+operator database. The previous demo file, `var/demo/voicestock.sqlite3`,
+is kept separately because it uses a different migration history.
 It contains beverage catalog rows with product name, brand, category, variant,
 presentation, stock unit and an initial stock count. The test button prepares
 the contract payload for **2 Coca-Cola Zero 2 L**, passes it through the normal
@@ -173,8 +174,8 @@ before starting the command. To change the local address or port, set
 The demo catalog can be inspected with SQLite:
 
 ```bash
-sqlite3 var/demo/voicestock.sqlite3 \
-  "SELECT product_id, name, brand, category, variant, presentation, stock_unit FROM catalog_products;"
+sqlite3 var/demo/voicestock-catalog.sqlite3 \
+  "SELECT p.product_id, p.name, p.brand, c.name AS category, p.variant, p.presentation, p.stock_unit FROM catalog_products AS p LEFT JOIN catalog_categories AS c USING (category_id);"
 ```
 
 | Variable | Default | Meaning |

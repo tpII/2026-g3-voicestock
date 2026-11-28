@@ -7,6 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from pi.catalog import CatalogService, Category, Product
 from pi.demo.inventory import DemoInventoryReader
 from pi.demo.movements import DemoMovementReader
 from pi.movement_history import SQLiteMovementRecorder
@@ -92,25 +93,42 @@ def database(tmp_path: Path) -> Path:
     path = tmp_path / "demo.sqlite3"
     connection = connect(path)
     apply_migrations(connection)
-    connection.executemany(
-        "INSERT INTO catalog_products "
-        "(product_id, name, brand, category, variant, presentation, "
-        "stock_unit, retired) "
-        "VALUES (?, ?, ?, ?, ?, ?, 'unit', ?)",
-        [
-            ("zero", "Cola", "Marca A", "Gaseosas", "Zero", "2 L", 0),
-            ("original", "Cola", "Marca A", "Gaseosas", "Original", "1 L", 0),
-            ("retired", "Agua", "Marca B", "Agua", "Sin gas", "1 L", 0),
-        ],
-    )
+    catalog = CatalogService(connection)
+    catalog.add_category(Category("gaseosas", "Gaseosas"))
+    catalog.add_category(Category("agua", "Agua"))
+    for product in (
+        Product(
+            "zero",
+            "Cola",
+            "gaseosas",
+            brand="Marca A",
+            variant="Zero",
+            presentation="2 L",
+        ),
+        Product(
+            "original",
+            "Cola",
+            "gaseosas",
+            brand="Marca A",
+            variant="Original",
+            presentation="1 L",
+        ),
+        Product(
+            "retired",
+            "Agua",
+            "agua",
+            brand="Marca B",
+            variant="Sin gas",
+            presentation="1 L",
+        ),
+    ):
+        catalog.add_product(product)
     connection.executemany(
         "INSERT INTO inventory_stock (product_id, quantity, unit) "
         "VALUES (?, ?, 'unit')",
-        [("zero", 8), ("original", 2), ("retired", 5)],
+        [("zero", 8), ("original", 2), ("retired", 0)],
     )
-    connection.execute(
-        "UPDATE catalog_products SET retired = 1 WHERE product_id = 'retired'"
-    )
+    catalog.retire_product("retired")
     connection.close()
     return path
 
@@ -272,7 +290,7 @@ def test_demo_readers_filter_without_changing_inventory(database: Path) -> None:
     connection = connect(database)
     assert connection.execute(
         "SELECT SUM(quantity) FROM inventory_stock"
-    ).fetchone() == (15,)
+    ).fetchone() == (10,)
     assert connection.execute(
         "SELECT COUNT(*) FROM inventory_movements"
     ).fetchone() == (0,)

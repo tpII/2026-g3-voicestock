@@ -4,11 +4,14 @@ import os
 import sqlite3
 from pathlib import Path
 
+from pi.catalog import CatalogService, Category, Product
 from pi.storage import open_database, transaction
 
 DEMO_DATABASE_ENV = "VOICESTOCK_DEMO_DATABASE"
 COCA_COLA_ZERO_ID = "coca-cola-zero-2l"
-DEMO_DATABASE_PATH = Path(__file__).resolve().parents[3] / "var/demo/voicestock.sqlite3"
+DEMO_DATABASE_PATH = (
+    Path(__file__).resolve().parents[3] / "var/demo/voicestock-catalog.sqlite3"
+)
 
 _BEVERAGES = (
     (
@@ -98,32 +101,40 @@ def open_demo_database(path: Path | None = None) -> sqlite3.Connection:
     connection = open_database(path or default_demo_database_path())
     try:
         with transaction(connection):
-            for beverage in _BEVERAGES:
-                (
-                    product_id,
-                    name,
-                    brand,
-                    variant,
-                    presentation,
-                    category,
-                    quantity,
-                ) = beverage
-                connection.execute(
-                    """
-                    INSERT INTO catalog_products (
-                        product_id, stock_unit, name, brand, category, variant,
-                        presentation, retired
-                    ) VALUES (?, 'unit', ?, ?, ?, ?, ?, 0)
-                    ON CONFLICT(product_id) DO UPDATE SET
-                        name = excluded.name,
-                        brand = excluded.brand,
-                        category = excluded.category,
-                        variant = excluded.variant,
-                        presentation = excluded.presentation,
-                        retired = 0
-                    """,
-                    (product_id, name, brand, category, variant, presentation),
-                )
+            catalog = CatalogService(connection)
+            categories = {
+                category.category_id for category in catalog.list_categories()
+            }
+            for label in sorted({beverage[5] for beverage in _BEVERAGES}):
+                category_id = label.lower()
+                if category_id not in categories:
+                    catalog.add_category(Category(category_id, label))
+            existing = {
+                product.product_id: product
+                for product in catalog.list_products(include_retired=True)
+            }
+            for (
+                product_id,
+                name,
+                brand,
+                variant,
+                presentation,
+                label,
+                quantity,
+            ) in _BEVERAGES:
+                if product_id not in existing:
+                    catalog.add_product(
+                        Product(
+                            product_id=product_id,
+                            name=name,
+                            brand=brand,
+                            variant=variant,
+                            presentation=presentation,
+                            category_id=label.lower(),
+                        )
+                    )
+                elif existing[product_id].retired:
+                    continue
                 connection.execute(
                     """
                     INSERT OR IGNORE INTO inventory_stock (product_id, quantity, unit)

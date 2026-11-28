@@ -13,16 +13,20 @@ from pi.storage import connect
 
 _SEARCH_ATTRIBUTES = ("name", "brand", "category", "variant", "presentation")
 _PRODUCT_FIELDS = ("product_id", *_SEARCH_ATTRIBUTES, "stock_unit")
-_SELECT_PRODUCTS = (
-    "SELECT "
-    + ", ".join(f"product.{field}" for field in _PRODUCT_FIELDS)
-    + " FROM catalog_products AS product"
-)
+_SEARCH_COLUMNS = {
+    attribute: "category.name" if attribute == "category" else f"product.{attribute}"
+    for attribute in _SEARCH_ATTRIBUTES
+}
+_SELECT_PRODUCTS = """
+    SELECT product.product_id, product.name, product.brand, category.name,
+           product.variant, product.presentation, product.stock_unit
+    FROM catalog_products AS product
+    LEFT JOIN catalog_categories AS category USING (category_id)
+"""
 
 
 def _search_predicate(
     search: str | None,
-    prefix: str = "",
     filters: dict[str, str | None] | None = None,
 ) -> tuple[str, tuple[str, ...]]:
     """Build a bound SQL predicate for literal product-attribute matching."""
@@ -37,7 +41,7 @@ def _search_predicate(
     parameters: list[str] = []
     if search and search.strip():
         predicates = " OR ".join(
-            f"COALESCE({prefix}{attribute}, '') LIKE ? ESCAPE '\\'"
+            f"COALESCE({_SEARCH_COLUMNS[attribute]}, '') LIKE ? ESCAPE '\\'"
             for attribute in _SEARCH_ATTRIBUTES
         )
         clauses.append(f"({predicates})")
@@ -45,7 +49,9 @@ def _search_predicate(
     for attribute in _SEARCH_ATTRIBUTES:
         value = (filters or {}).get(attribute)
         if value and value.strip():
-            clauses.append(f"COALESCE({prefix}{attribute}, '') LIKE ? ESCAPE '\\'")
+            clauses.append(
+                f"COALESCE({_SEARCH_COLUMNS[attribute]}, '') LIKE ? ESCAPE '\\'"
+            )
             parameters.append(pattern(value))
     return (" AND " + " AND ".join(clauses) if clauses else "", tuple(parameters))
 
@@ -113,7 +119,6 @@ class ProductCatalog:
         with closing(connect(self._database_path)) as connection:
             predicate, parameters = _search_predicate(
                 search,
-                "product.",
                 {
                     "name": name,
                     "brand": brand,
@@ -125,7 +130,7 @@ class ProductCatalog:
             query = f"{_SELECT_PRODUCTS} WHERE product.retired = 0"
             query += predicate
             query += (
-                " ORDER BY product.category, product.brand, product.variant, "
+                " ORDER BY category.name, product.brand, product.variant, "
                 "product.presentation, product.product_id"
             )
             rows = connection.execute(query, parameters).fetchall()

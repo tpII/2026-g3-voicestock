@@ -176,13 +176,13 @@ def test_the_schema_rejects_a_record_for_a_retired_product(connection) -> None:
 
 
 def test_a_record_is_kept_when_its_product_is_retired(connection) -> None:
-    create_stock_record(connection, "coca-cola-zero-2l", 4)
+    create_stock_record(connection, "coca-cola-zero-2l", 0)
 
     connection.execute(
         "UPDATE catalog_products SET retired = 1 WHERE product_id = 'coca-cola-zero-2l'"
     )
 
-    assert _stock(connection) == [("coca-cola-zero-2l", 4, "unit")]
+    assert _stock(connection) == [("coca-cola-zero-2l", 0, "unit")]
     assert find_active_products_without_stock(connection) == ("arroz-gallo-1kg",)
 
 
@@ -239,4 +239,29 @@ def test_the_schema_holds_no_movements_or_pending_operations(connection) -> None
         for (_, column, *_rest) in connection.execute(f"PRAGMA table_info({table})")
     }
 
-    assert columns == {"product_id", "stock_unit", "retired", "quantity", "unit"}
+    assert columns == {
+        "product_id",
+        "stock_unit",
+        "retired",
+        "name",
+        "brand",
+        "variant",
+        "presentation",
+        "category_id",
+        "name_key",
+        "brand_key",
+        "variant_key",
+        "presentation_key",
+        "quantity",
+        "unit",
+    }
+
+
+def test_other_integrity_failures_are_not_reported_as_duplicates(connection):
+    connection.execute(
+        "CREATE TEMP TRIGGER fail_stock_write BEFORE INSERT ON inventory_stock "
+        "BEGIN SELECT RAISE(FAIL, 'disk I/O error'); END"
+    )
+
+    with pytest.raises(sqlite3.IntegrityError, match="disk I/O error"):
+        create_stock_record(connection, "coca-cola-zero-2l", 1)

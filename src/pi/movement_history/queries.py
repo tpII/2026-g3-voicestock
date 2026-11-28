@@ -11,6 +11,7 @@ Filters combine with AND:
 - ``product_id``, ``operation_id`` and ``origin`` match exactly. Movements
   without an operation (manual and initialization) never match an
   ``operation_id``; select them by origin.
+- ``movement_type`` selects positive (add) or negative (remove) deltas.
 - ``recorded_from`` and ``recorded_to`` select the half-open UTC interval
   ``[recorded_from, recorded_to)``. They compare the time the Pi recorded,
   which can be wrong when the Pi has no network time; the order of results
@@ -45,8 +46,11 @@ class MovementQuery:
     newest_first: bool = False
     limit: int = DEFAULT_PAGE_SIZE
     cursor: str | None = None
+    movement_type: str | None = None
 
     def __post_init__(self) -> None:
+        if self.movement_type not in (None, "add", "remove"):
+            raise InvalidMovementQueryError("movement_type must be 'add' or 'remove'")
         for name in ("product_id", "operation_id"):
             value = getattr(self, name)
             if value is not None and (not isinstance(value, str) or not value.strip()):
@@ -125,6 +129,10 @@ class SQLiteMovementHistory:
         if query.recorded_to is not None:
             conditions.append("recorded_at < ?")
             parameters.append(format_utc(query.recorded_to))
+        if query.movement_type == "add":
+            conditions.append("delta > 0")
+        elif query.movement_type == "remove":
+            conditions.append("delta < 0")
         if query.cursor is not None:
             conditions.append("sequence < ?" if query.newest_first else "sequence > ?")
             parameters.append(_decode_cursor(query.cursor))

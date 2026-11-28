@@ -131,6 +131,57 @@ VOICESTOCK_WEB_HOST=127.0.0.1 VOICESTOCK_WEB_PORT=8123 voicestock-pi-web
 
 Then open `http://127.0.0.1:8123/` and `http://127.0.0.1:8123/health`.
 
+## Modo local de prueba
+
+To exercise the page with the real `PendingOperationFlow` and no microphone,
+PC server, GPIO or production database, run:
+
+```bash
+voicestock-pi --demo
+```
+
+`voicestock-pi-demo-web --demo` starts the same demo. With either command,
+omitting `--demo` starts the integrated runtime and requires the Raspberry Pi
+arguments documented in the [runtime guide](pi-runtime.md).
+
+Open `http://127.0.0.1:8124/`, then select **Generar pedido de prueba**. The
+demo database is created and migrated automatically at
+`var/demo/voicestock-catalog.sqlite3` in the repository. It is separate from the
+operator database. The previous demo file, `var/demo/voicestock.sqlite3`,
+is kept separately because it uses a different migration history.
+It contains beverage catalog rows with product name, brand, category, variant,
+presentation, stock unit and an initial stock count. The test button prepares
+the contract payload for **2 Coca-Cola Zero 2 L**, passes it through the normal
+Pi contract validation and operation flow, and displays it as a pending
+operation. Confirm and cancel still use the normal web routes. Confirming
+updates only the demo database's stock and movement history in one transaction;
+the catalog page reloads the displayed stock after the response. Catalog
+identity is read from the catalog table, while current quantities are read
+through `InventoryService` and do not come from the movement history.
+The operation page also allows a manual stock addition or subtraction for a
+catalog product. It goes through the same validation, pending operation,
+confirmation and cancellation flow as the test order. A confirmed manual
+change is recorded as a `manual_adjustment` movement without a voice operation
+id; cancelling it leaves stock and history unchanged.
+The catalog can be filtered by product name, brand, category, variant,
+presentation and stock range. Multiple filters can be applied together.
+The movement page filters by product, movement direction and date interval;
+these filters are applied by the local SQLite query and do not change stored
+data or the pending-operation flow.
+
+This demonstration does not run speech recognition or a language model. Its
+confirmation never touches the operator's real database. The page labels this
+as a test mode. To use another database path, set `VOICESTOCK_DEMO_DATABASE`
+before starting the command. To change the local address or port, set
+`VOICESTOCK_DEMO_WEB_HOST` or `VOICESTOCK_DEMO_WEB_PORT`.
+
+The demo catalog can be inspected with SQLite:
+
+```bash
+sqlite3 var/demo/voicestock-catalog.sqlite3 \
+  "SELECT p.product_id, p.name, p.brand, c.name AS category, p.variant, p.presentation, p.stock_unit FROM catalog_products AS p LEFT JOIN catalog_categories AS c USING (category_id);"
+```
+
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `VOICESTOCK_WEB_HOST` | `192.168.50.1` | Interface address to bind. |
@@ -138,8 +189,6 @@ Then open `http://127.0.0.1:8123/` and `http://127.0.0.1:8123/health`.
 
 ## What this command does not do
 
-`voicestock-pi-web` does not start `PendingOperationFlow`, and confirm does
-not update inventory. The single-process lifecycle is `voicestock-pi`. The
-real executor and durable idempotency are still outside the current
-workflow. See
-[the operation workflow](../architecture/pending-operation-flow.md#limits).
+`voicestock-pi-web` serves the page by itself. The integrated
+`voicestock-pi` command provides the operation flow, catalog, stock,
+movement history and manual adjustments against the Raspberry Pi database.

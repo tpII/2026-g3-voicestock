@@ -16,60 +16,235 @@
         </p>
       </header>
       <main class="workspace">
-        <p id="loading-message" class="workspace-message">Conectando...</p>
-        <p id="system-message" class="workspace-message" hidden></p>
-        <section id="empty-state" class="empty-state" hidden>
-          <svg class="empty-icon" viewBox="0 0 48 48" aria-hidden="true">
-            <circle cx="24" cy="24" r="18"></circle>
-            <path d="M24 14v10"></path>
-            <path d="M18 32c1.8 2 4 3 6 3s4.2-1 6-3"></path>
-            <circle cx="24" cy="22" r="2"></circle>
-          </svg>
-          <h1 id="idle-headline">Listo para escuchar</h1>
-          <p id="idle-detail">Presioná el botón para hablar</p>
-          <p id="operator-message" class="operator-message" hidden></p>
-        </section>
-        <section id="activity-state" class="empty-state" hidden>
-          <h1 id="activity-headline"></h1>
-          <p id="activity-detail" hidden></p>
-        </section>
-        <section id="pending-card" class="operation-card" hidden aria-labelledby="confirmation-message">
-          <p id="operation-notice" class="operation-notice" hidden></p>
-          <p class="eyebrow">Operación pendiente</p>
-          <h1 id="confirmation-message"></h1>
-          <dl class="operation-details">
-            <div>
-              <dt>Producto</dt>
-              <dd id="field-product"></dd>
-            </div>
-            <div>
-              <dt>Operación</dt>
-              <dd id="field-operation"></dd>
-            </div>
-            <div>
-              <dt>Cantidad</dt>
-              <dd id="field-quantity"></dd>
-            </div>
-            <div>
-              <dt>Unidad</dt>
-              <dd id="field-unit"></dd>
-            </div>
-          </dl>
-          <div id="recognized-section" class="recognized">
-            <p class="eyebrow">Texto reconocido</p>
-            <blockquote class="recognized-quote">
-              <span aria-hidden="true">“</span><span id="recognized-text"></span><span aria-hidden="true">”</span>
-            </blockquote>
+        <nav class="section-nav" aria-label="Secciones de VoiceStock">
+          <button type="button" class="nav-button" data-view="operation-view" aria-controls="operation-view" aria-current="page">Operación</button>
+          <button type="button" class="nav-button" data-view="catalog-view" aria-controls="catalog-view">Catálogo</button>
+          <button type="button" class="nav-button" data-view="movements-view" aria-controls="movements-view">Movimientos</button>
+        </nav>
+
+        <div id="pending-navigation" class="pending-navigation" hidden>
+          <span role="status">Hay una operación pendiente.</span>
+          <button id="review-pending" type="button" class="button button-secondary">
+            Revisar operación
+          </button>
+        </div>
+
+        <section id="demo-tools" class="demo-tools" aria-label="Herramientas de prueba" hidden>
+          <div>
+            <p class="eyebrow">Modo de prueba local</p>
+            <p class="demo-note">Genera una operación de ejemplo. Confirmarla actualiza solo el stock de prueba.</p>
           </div>
-          <div class="actions">
-            <button type="button" id="cancel-button" class="button button-secondary">
-              Cancelar
-            </button>
-            <button type="button" id="confirm-button" class="button button-primary">
-              Confirmar
-            </button>
-          </div>
+          <button type="button" id="generate-demo-order" class="button button-primary">
+            Generar pedido de prueba
+          </button>
         </section>
+
+        <div class="views">
+          <section id="operation-view" class="view-panel" aria-labelledby="operation-title">
+            <p id="loading-message" class="workspace-message">Conectando...</p>
+            <p id="system-message" class="workspace-message" hidden></p>
+            <p id="pending-operation-message" class="workspace-message" hidden>Revisá la operación pendiente para confirmarla o cancelarla.</p>
+            <section id="pending-card" class="operation-card" hidden aria-labelledby="confirmation-message">
+              <p id="operation-notice" class="operation-notice" hidden></p>
+              <p class="eyebrow">Operación pendiente</p>
+              <h1 id="confirmation-message"></h1>
+              <dl class="operation-details">
+                <div>
+                  <dt>Producto</dt>
+                  <dd id="field-product"></dd>
+                </div>
+                <div>
+                  <dt>Operación</dt>
+                  <dd id="field-operation"></dd>
+                </div>
+                <div>
+                  <dt>Cantidad</dt>
+                  <dd id="field-quantity"></dd>
+                </div>
+                <div>
+                  <dt>Unidad</dt>
+                  <dd id="field-unit"></dd>
+                </div>
+              </dl>
+              <div id="recognized-section" class="recognized">
+                <p class="eyebrow">Texto reconocido</p>
+                <blockquote class="recognized-quote">
+                  <span aria-hidden="true">“</span><span id="recognized-text"></span><span aria-hidden="true">”</span>
+                </blockquote>
+              </div>
+              <div class="actions">
+                <button type="button" id="cancel-button" class="button button-secondary">
+                  Cancelar
+                </button>
+                <button type="button" id="confirm-button" class="button button-primary">
+                  Confirmar
+                </button>
+              </div>
+            </section>
+            <div id="empty-state" class="empty-state" hidden>
+              <svg class="empty-icon" viewBox="0 0 48 48" aria-hidden="true">
+                <circle cx="24" cy="24" r="18"></circle>
+                <path d="M24 14v10"></path>
+                <path d="M18 32c1.8 2 4 3 6 3s4.2-1 6-3"></path>
+                <circle cx="24" cy="22" r="2"></circle>
+              </svg>
+              <h1 id="operation-title">Listo para escuchar</h1>
+              <p id="idle-detail">Presioná el botón para hablar</p>
+              <p id="operator-message" class="operator-message" hidden></p>
+            </div>
+            <div id="activity-state" class="empty-state" hidden>
+              <h1 id="activity-headline"></h1>
+              <p id="activity-detail" hidden></p>
+            </div>
+            <section id="manual-operation-panel" class="manual-operation-panel" hidden aria-labelledby="manual-operation-title">
+              <h2 id="manual-operation-title">Carga manual</h2>
+              <p>Elegí un producto y una operación. Se mostrará para confirmarla antes de cambiar el stock.</p>
+              <form id="manual-operation-form" class="filter-bar">
+                <label>
+                  Producto
+                  <select id="manual-product" name="product_id" required>
+                    <option value="">Seleccioná un producto</option>
+                  </select>
+                </label>
+                <label>
+                  Operación
+                  <select id="manual-operation" name="operation" required>
+                    <option value="add_stock">Agregar stock</option>
+                    <option value="remove_stock">Restar stock</option>
+                  </select>
+                </label>
+                <label>
+                  Cantidad
+                  <input id="manual-quantity" name="quantity" type="number" min="1" step="1" inputmode="numeric" required>
+                </label>
+                <label>
+                  Unidad
+                  <select id="manual-unit" name="unit" required>
+                    <option value="unit">Unidades</option>
+                  </select>
+                </label>
+                <div class="filter-actions">
+                  <button id="manual-submit" type="submit" class="button button-primary">Preparar operación</button>
+                </div>
+              </form>
+              <p id="manual-operation-feedback" class="catalog-error" role="status" hidden></p>
+            </section>
+          </section>
+
+          <section id="catalog-view" class="view-panel information-panel" aria-labelledby="catalog-title" hidden>
+            <div class="catalog-heading-actions">
+              <h1 id="catalog-title">Catálogo</h1>
+              <button type="button" id="refresh-catalog" class="button button-secondary" hidden>Actualizar</button>
+            </div>
+            <form id="catalog-filters" class="filter-bar">
+              <label>
+                Nombre
+                <input id="catalog-search" name="name" type="search" placeholder="Nombre">
+              </label>
+              <label>
+                Marca
+                <input name="brand" type="search" placeholder="Marca">
+              </label>
+              <label>
+                Categoría
+                <input name="category" type="search" placeholder="Categoría">
+              </label>
+              <label>
+                Variante
+                <input name="variant" type="search" placeholder="Variante">
+              </label>
+              <label>
+                Presentación
+                <input name="presentation" type="search" placeholder="Presentación">
+              </label>
+              <label>
+                Stock desde
+                <input id="stock-minimum" name="minimum" type="number" min="0" inputmode="numeric">
+              </label>
+              <label>
+                Stock hasta
+                <input id="stock-maximum" name="maximum" type="number" min="0" inputmode="numeric">
+              </label>
+              <div class="filter-actions">
+                <button type="submit" class="button button-primary">Aplicar</button>
+                <button type="reset" id="clear-catalog-filters" class="button button-secondary">Limpiar</button>
+              </div>
+            </form>
+            <p id="catalog-loading">Cargando productos del catálogo…</p>
+            <p id="catalog-error" class="catalog-error" hidden></p>
+            <p id="catalog-empty" hidden>No hay productos que coincidan con esos filtros.</p>
+            <p id="inventory-empty" role="status" hidden>El inventario todavía no tiene existencias registradas.</p>
+            <div id="catalog-content" class="catalog-table-wrap" hidden>
+              <table class="catalog-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Producto</th>
+                    <th scope="col">Marca</th>
+                    <th scope="col">Categoría</th>
+                    <th scope="col">Variante</th>
+                    <th scope="col">Presentación</th>
+                    <th scope="col">Stock</th>
+                  </tr>
+                </thead>
+                <tbody id="catalog-rows"></tbody>
+              </table>
+            </div>
+          </section>
+          <section id="movements-view" class="view-panel information-panel" aria-labelledby="movements-title" hidden>
+            <h1 id="movements-title">Movimientos</h1>
+            <form id="movement-filters" class="filter-bar">
+              <label>
+                Producto
+                <select id="movement-product" name="product_id">
+                  <option value="">Todos los productos</option>
+                </select>
+              </label>
+              <label>
+                Tipo
+                <select id="movement-type" name="movement_type">
+                  <option value="">Todos</option>
+                  <option value="add">Ingresos</option>
+                  <option value="remove">Egresos</option>
+                </select>
+              </label>
+              <label>
+                Desde
+                <input id="movement-date-from" name="date_from" type="date">
+              </label>
+              <label>
+                Hasta
+                <input id="movement-date-to" name="date_to" type="date">
+              </label>
+              <div class="filter-actions">
+                <button type="submit" class="button button-primary">Aplicar</button>
+                <button type="reset" id="clear-movement-filters" class="button button-secondary">Limpiar</button>
+              </div>
+            </form>
+            <div class="movement-heading-actions">
+              <p id="movements-loading">Cargando movimientos…</p>
+              <button type="button" id="refresh-movements" class="button button-secondary" hidden>Actualizar</button>
+            </div>
+            <p id="movements-error" class="catalog-error" hidden></p>
+            <p id="movements-empty" hidden>No hay movimientos para mostrar.</p>
+            <div id="movements-content" class="catalog-table-wrap" hidden>
+              <table class="catalog-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Producto</th>
+                    <th scope="col">Tipo</th>
+                    <th scope="col">Cambio</th>
+                    <th scope="col">Stock resultante</th>
+                    <th scope="col">Origen</th>
+                    <th scope="col">ID de operación</th>
+                    <th scope="col">Fecha</th>
+                    <th scope="col">Texto reconocido</th>
+                  </tr>
+                </thead>
+                <tbody id="movements-rows"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
       </main>
     </div>
     <p id="feedback" class="feedback" role="status" hidden></p>

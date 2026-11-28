@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from pi.pending_operation.origin import PendingOperationOrigin
+
 
 @dataclass(frozen=True)
 class PendingOperationView:
@@ -20,10 +22,13 @@ class PendingOperationView:
     quantity: int
     unit: str
     confirmation_message: str
+    product_id: str | None = None
+    origin: PendingOperationOrigin = PendingOperationOrigin.VOICE
 
     def __post_init__(self) -> None:
         if not isinstance(self.operation_id, str) or not self.operation_id.strip():
             raise ValueError("operation_id must be a non-blank string")
+        object.__setattr__(self, "origin", PendingOperationOrigin(self.origin))
 
 
 def copy_view(source: PendingOperationView) -> PendingOperationView:
@@ -36,4 +41,6 @@ def copy_view(source: PendingOperationView) -> PendingOperationView:
         quantity=source.quantity,
         unit=source.unit,
         confirmation_message=source.confirmation_message,
+        product_id=source.product_id,
+        origin=source.origin,
     )

@@ -10,6 +10,7 @@ from pi.pending_operation import (
     PendingOperationView,
     ProvisionalOperationExecutor,
 )
+from pi.pending_operation.origin import PendingOperationOrigin
 
 
 def test_get_current_returns_the_pending_snapshot() -> None:
@@ -37,6 +38,8 @@ def test_get_current_exposes_only_the_view_fields() -> None:
         "quantity",
         "unit",
         "confirmation_message",
+        "product_id",
+        "origin",
     }
     assert {field.name for field in fields(PendingOperationView)} == expected
 
@@ -46,12 +49,14 @@ def test_get_current_exposes_only_the_view_fields() -> None:
 
     leaked = LeakyView(
         operation_id="op-aaa",
-        recognized_text="agregar diez unidades de coca cola",
+        recognized_text="",
         product="Coca-Cola",
         operation="agregar",
         quantity=10,
         unit="unidad",
         confirmation_message="Agregar 10 unidades de Coca-Cola",
+        product_id="coca-cola",
+        origin=PendingOperationOrigin.MANUAL,
         secret="inventory-row",
     )
     gateway = PendingOperationGateway(
@@ -65,3 +70,5 @@ def test_get_current_exposes_only_the_view_fields() -> None:
     assert current is not None
     assert not hasattr(current, "secret")
     assert current.confirmation_message == "Agregar 10 unidades de Coca-Cola"
+    assert current.product_id == "coca-cola"
+    assert current.origin is PendingOperationOrigin.MANUAL

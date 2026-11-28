@@ -26,8 +26,9 @@ from pi.communication import (
     ClientSettings,
     HttpInterpretationClient,
 )
-from pi.demo.web import main as run_demo
+from pi.demo.web import run_demo
 from pi.operation_contract import OperationValidator
+from pi.operator.executor import InventoryExecutor
 from pi.pending_operation import PendingOperationFlow
 from pi.pending_operation.executor import OperationExecutor
 from pi.push_to_talk import (
@@ -35,7 +36,7 @@ from pi.push_to_talk import (
     PushToTalkController,
 )
 from pi.storage import VolatileDatabasePathError, default_database_path
-from pi.web.app import create_app
+from pi.web.app import create_app, create_inventory_app
 from pi.web.server import ServerRunner, run_server
 from pi.web.settings import WebServerSettings
 
@@ -61,6 +62,9 @@ class PiRuntime:
         client: AudioInterpretationClient,
         web_settings: WebServerSettings,
         catalog_port: CatalogSnapshotReader | None = None,
+        *,
+        validator: OperationValidator,
+        database_path: Path | None = None,
     ) -> None:
         self.flow = flow
         self.controller = controller
@@ -68,18 +72,28 @@ class PiRuntime:
         self._client = client
         self.web_settings = web_settings
         self._catalog = catalog_port
+        self._validator = validator
+        self._database_path = database_path
         self._closed = False
 
     def serve(self, runner: ServerRunner | None = None) -> None:
         """Start capture and serve the operator UI until the server returns."""
-        self.controller.start()
-        app = create_app(
-            query_port=self.flow.query_port,
-            resolution_port=self.flow.resolution_port,
-            status_port=self.flow,
-            catalog_port=self._catalog,
-        )
         try:
+            self.controller.start()
+            if self._database_path is None:
+                app = create_app(
+                    query_port=self.flow.query_port,
+                    resolution_port=self.flow.resolution_port,
+                    status_port=self.flow,
+                    catalog_port=self._catalog,
+                )
+            else:
+                app = create_inventory_app(
+                    self.flow,
+                    self._validator,
+                    self._database_path,
+                    catalog_port=self._catalog,
+                )
             run_server(self.web_settings, app=app, runner=runner)
         finally:
             self.close()
@@ -108,12 +122,15 @@ def build_runtime(
     delete_after_send: bool = True,
     executor: OperationExecutor | None = None,
     catalog_port: CatalogSnapshotReader | None = None,
+    database_path: Path | None = None,
 ) -> PiRuntime:
     """Wire one flow into push-to-talk and the button factory.
 
     ``button_factory`` receives the controller so press and release notify the
     same object that reports captures to the flow.
     """
+    if database_path is not None and executor is None:
+        executor = InventoryExecutor(database_path)
     flow = PendingOperationFlow(
         client,
         validator,
@@ -136,6 +153,8 @@ def build_runtime(
         if web_settings is not None
         else WebServerSettings.from_environment(),
         catalog_port,
+        validator=validator,
+        database_path=database_path,
     )
 
 
@@ -168,6 +187,7 @@ def main(argv: list[str] | None = None) -> int:
             client=client,
             validator=OperationValidator(OpeningProductResolver(database)),
             catalog_port=OpeningSnapshotReader(database),
+            database_path=database,
             capture=AudioCapture(config, SoundDeviceBackend(config.input_device)),
             button_factory=lambda controller: _physical_button(
                 args.pin,

@@ -203,6 +203,7 @@ def test_an_initialized_catalog_is_what_startup_wires(
     assert isinstance(validator, OperationValidator)
     assert isinstance(validator._resolver, OpeningProductResolver)
     assert isinstance(captured["catalog_port"], OpeningSnapshotReader)
+    assert captured["database_path"] == path
 
 
 def test_startup_check_closes_its_connection(tmp_path: Path, monkeypatch) -> None:
@@ -388,14 +389,22 @@ def test_the_http_read_opens_its_connection_on_the_server_thread(
     assert holder["thread"] != seen["thread"]
 
 
-def test_the_shared_flow_still_confirms_with_sqlite(tmp_path: Path) -> None:
+def test_raspberry_web_uses_sqlite_for_voice_and_manual_operations(
+    tmp_path: Path,
+) -> None:
     path = _database(tmp_path)
+    connection = connect(path)
+    try:
+        create_stock_record(connection, "coca-zero", 4)
+    finally:
+        connection.close()
     client = FakeClient(_envelope())
     button = FakeButton()
     runtime = build_runtime(
         client=client,  # type: ignore[arg-type]
         validator=OperationValidator(OpeningProductResolver(path)),
         catalog_port=OpeningSnapshotReader(path),
+        database_path=path,
         capture=OneTake(tmp_path / "take.wav"),  # type: ignore[arg-type]
         button_factory=lambda controller: button,
         web_settings=WebServerSettings(host="127.0.0.1", port=8123),
@@ -408,14 +417,52 @@ def test_the_shared_flow_still_confirms_with_sqlite(tmp_path: Path) -> None:
         runtime.controller.notify_released()
         runtime.controller.wait_until_caught_up()
         runtime.flow.wait_until_settled()
-        status = application.state.status_port.get_status()
-        operation_id = status.pending_operation.operation_id
-        assert status.pending_operation.product == "Coca Cola Zero 2L"
-        catalog = application.state.catalog_port.read_snapshot()
-        assert catalog.products[0].product_id == "coca-zero"
-        assert application.state.resolution_port.confirm(operation_id).status.value == (
-            "success"
-        )
+        with TestClient(application) as web:
+            assert web.get("/api/v1/operator/capabilities").json() == {
+                "enabled": False,
+                "catalog_enabled": True,
+                "inventory_enabled": True,
+                "movements_enabled": True,
+                "manual_operation_enabled": True,
+            }
+            assert web.post("/api/v1/demo-order").status_code == 404
+            assert web.post("/api/v1/demo/manual-operation").status_code == 404
+            assert web.get("/api/v1/catalog").json()["products"][0]["product_id"] == (
+                "coca-zero"
+            )
+            catalog = web.get(
+                "/api/v1/operator/catalog", params={"category": "bebidas"}
+            )
+            assert catalog.json()["products"][0]["name"] == "Coca Cola Zero 2L"
+            pending = web.get("/api/v1/pending-operation").json()
+            assert pending["product"] == "Coca Cola Zero 2L"
+            voice_id = pending["operation_id"]
+            manual_path = "/api/v1/operator/manual-operation"
+            manual = {
+                "product_id": "coca-zero",
+                "operation": "remove_stock",
+                "quantity": 1,
+                "unit": "unit",
+            }
+            assert web.post(manual_path, json=manual).status_code == 409
+            confirm_voice = f"/api/v1/pending-operation/{voice_id}/confirm"
+            assert web.post(confirm_voice).status_code == 200
+            assert web.post(confirm_voice).status_code == 200
+
+            assert web.post(manual_path, json=manual).status_code == 201
+            inventory_path = "/api/v1/operator/inventory"
+            assert web.get(inventory_path).json()["inventory"][0]["quantity"] == 6
+            manual_id = web.get("/api/v1/pending-operation").json()["operation_id"]
+            assert (
+                web.post(f"/api/v1/pending-operation/{manual_id}/confirm").status_code
+                == 200
+            )
+            assert web.get(inventory_path).json()["inventory"][0]["quantity"] == 5
+            movements = web.get("/api/v1/operator/movements").json()["movements"]
+            assert [
+                (row["origin"], row["operation_id"], row["quantity_after"])
+                for row in movements
+            ] == [("manual_adjustment", None, 5), ("voice_operation", voice_id, 6)]
 
     runtime.serve(runner=runner)
     assert client.calls == 1

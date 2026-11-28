@@ -1,4 +1,4 @@
-"""Read the movement history for the isolated local web demo."""
+"""Read the movement history for the operator web page."""
 
 from contextlib import closing
 from dataclasses import replace
@@ -10,8 +10,8 @@ from pi.product_catalog import ProductCatalog
 from pi.storage import connect
 
 
-class DemoMovementReader:
-    """Open a short-lived connection for each demo history query."""
+class MovementReader:
+    """Open a short-lived connection for each history query."""
 
     def __init__(self, database_path: Path) -> None:
         self._database_path = database_path

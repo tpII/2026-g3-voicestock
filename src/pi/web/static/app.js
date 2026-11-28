@@ -66,7 +66,9 @@ const state = {
   failureOperationId: null,
   pollDelayMs: POLL_INTERVAL_MS,
   demoEnabled: false,
-  demoInventoryEnabled: false,
+  catalogEnabled: false,
+  inventoryEnabled: false,
+  movementsEnabled: false,
   manualOperationEnabled: false,
   movementProductOptionsLoaded: false,
   generatingDemo: false,
@@ -142,10 +144,7 @@ reviewPending.addEventListener("click", () => {
   confirmationMessage.focus();
 });
 
-function updateDemoButton() {
-  if (!state.demoEnabled) {
-    return;
-  }
+function updateOperationControls() {
   const busy = Boolean(
     state.operation || state.resolving || state.generatingDemo ||
     state.creatingManual || state.phase !== "idle",
@@ -158,28 +157,30 @@ function updateDemoButton() {
   manualSubmit.disabled = busy;
 }
 
-async function loadDemoMode() {
+async function loadOperatorCapabilities() {
   try {
-    const response = await fetch("/api/v1/demo-mode", { cache: "no-store" });
+    const response = await fetch("/api/v1/operator/capabilities", { cache: "no-store" });
     if (!response.ok) {
       return;
     }
     const body = await readJson(response);
     state.demoEnabled = Boolean(body && body.enabled);
-    state.demoInventoryEnabled = Boolean(body && body.inventory_enabled);
+    state.catalogEnabled = Boolean(body && body.catalog_enabled);
+    state.inventoryEnabled = Boolean(body && body.inventory_enabled);
+    state.movementsEnabled = Boolean(body && body.movements_enabled);
     state.manualOperationEnabled = Boolean(body && body.manual_operation_enabled);
     demoTools.hidden = !state.demoEnabled;
-    updateDemoButton();
-    if (body && body.catalog_enabled) {
+    updateOperationControls();
+    if (state.catalogEnabled) {
       refreshCatalogButton.hidden = false;
-      await loadDemoCatalog();
+      await loadCatalog();
     } else {
       refreshCatalogButton.hidden = true;
       catalogLoading.textContent = "No hay un catálogo conectado en esta instancia.";
     }
-    if (body && body.movements_enabled) {
+    if (state.movementsEnabled) {
       refreshMovementsButton.hidden = false;
-      await loadDemoMovements();
+      await loadMovements();
     } else {
       refreshMovementsButton.hidden = true;
       movementsLoading.textContent = "No hay un historial conectado en esta instancia.";
@@ -193,7 +194,7 @@ async function loadDemoMode() {
   }
 }
 
-async function loadDemoMovements({ preserveCurrent = false } = {}) {
+async function loadMovements({ preserveCurrent = false } = {}) {
   const keepCurrentTable =
     preserveCurrent && !movementsContent.hidden && movementsRows.childElementCount > 0;
   movementsEmpty.hidden = true;
@@ -214,8 +215,8 @@ async function loadDemoMovements({ preserveCurrent = false } = {}) {
   }
   try {
     const endpoint = query
-      ? `/api/v1/demo/movements?${query}`
-      : "/api/v1/demo/movements";
+      ? `/api/v1/operator/movements?${query}`
+      : "/api/v1/operator/movements";
     const response = await fetch(endpoint, { cache: "no-store" });
     if (!response.ok) {
       throw new Error("movement request failed");
@@ -281,7 +282,7 @@ function formatMovementDate(value) {
   }).format(moment);
 }
 
-async function loadDemoCatalog({ preserveCurrent = false } = {}) {
+async function loadCatalog({ preserveCurrent = false } = {}) {
   const keepCurrentTable =
     preserveCurrent && !catalogContent.hidden && catalogRows.childElementCount > 0;
   catalogError.hidden = true;
@@ -305,8 +306,8 @@ async function loadDemoCatalog({ preserveCurrent = false } = {}) {
     }
     const catalogQuery = catalogParams.toString();
     const catalogEndpoint = catalogQuery
-      ? `/api/v1/demo/catalog?${catalogQuery}`
-      : "/api/v1/demo/catalog";
+      ? `/api/v1/operator/catalog?${catalogQuery}`
+      : "/api/v1/operator/catalog";
     const response = await fetch(catalogEndpoint, { cache: "no-store" });
     if (!response.ok) {
       throw new Error("catalog request failed");
@@ -320,9 +321,9 @@ async function loadDemoCatalog({ preserveCurrent = false } = {}) {
     for (const key of ["minimum", "maximum"]) {
       if (params.has(key)) inventoryParams.set(key, params.get(key));
     }
-    const inventoryResponse = state.demoInventoryEnabled
+    const inventoryResponse = state.inventoryEnabled
       ? await fetch(
-          `/api/v1/demo/inventory${inventoryParams.size ? `?${inventoryParams}` : ""}`,
+          `/api/v1/operator/inventory${inventoryParams.size ? `?${inventoryParams}` : ""}`,
           { cache: "no-store" },
         )
       : null;
@@ -506,7 +507,7 @@ function renderIdle(status) {
   }
   state.operation = null;
   state.snapshot = null;
-  updateDemoButton();
+  updateOperationControls();
   setConnection("ready", "Listo");
   state.pollDelayMs = POLL_INTERVAL_MS;
 }
@@ -521,7 +522,7 @@ function renderActivity(status) {
   activityDetail.hidden = !status.detail;
   state.operation = null;
   state.snapshot = null;
-  updateDemoButton();
+  updateOperationControls();
   setConnection("ready", "Listo");
   state.pollDelayMs = POLL_INTERVAL_MS;
 }
@@ -536,7 +537,7 @@ function renderNotReady() {
     "VoiceStock todavía no está disponible.\nReintentando conexión...";
   state.operation = null;
   state.snapshot = null;
-  updateDemoButton();
+  updateOperationControls();
   setConnection("unavailable", "No disponible");
   state.pollDelayMs = RETRY_INTERVAL_MS;
 }
@@ -550,7 +551,7 @@ function renderDisconnected() {
   systemMessage.textContent = "No se pudo conectar. Reintentando...";
   state.operation = null;
   state.snapshot = null;
-  updateDemoButton();
+  updateOperationControls();
   setConnection("unavailable", "No disponible");
   state.pollDelayMs = RETRY_INTERVAL_MS;
 }
@@ -586,7 +587,7 @@ function renderPending(operation) {
     (state.failureOperationId === null || failureStillApplies)
   ) {
     state.operation = { operation_id: operation.operation_id };
-    updateDemoButton();
+    updateOperationControls();
     return;
   }
   if (!failureStillApplies) {
@@ -610,7 +611,7 @@ function renderPending(operation) {
   renderRecognizedText(operation.recognized_text);
   state.operation = { operation_id: operation.operation_id };
   state.snapshot = operation;
-  updateDemoButton();
+  updateOperationControls();
   if (!state.resolving) {
     setIdleButtons();
   }
@@ -637,11 +638,11 @@ manualOperationForm.addEventListener("submit", (event) => {
   }
   manualSubmit.disabled = true;
   state.creatingManual = true;
-  updateDemoButton();
+  updateOperationControls();
   manualOperationFeedback.hidden = true;
   enqueue(async () => {
     try {
-      const response = await fetch("/api/v1/demo/manual-operation", {
+      const response = await fetch("/api/v1/operator/manual-operation", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         cache: "no-store",
@@ -669,7 +670,7 @@ manualOperationForm.addEventListener("submit", (event) => {
       manualOperationFeedback.textContent = "No se pudo conectar para preparar la operación.";
     } finally {
       state.creatingManual = false;
-      updateDemoButton();
+      updateOperationControls();
     }
   });
 });
@@ -795,7 +796,7 @@ async function resolveOperation(action) {
   const operationId = state.operation.operation_id;
   state.resolving = true;
   setBusy(action);
-  updateDemoButton();
+  updateOperationControls();
   await enqueue(async () => {
     try {
       const response = await fetch(
@@ -808,13 +809,13 @@ async function resolveOperation(action) {
       renderDisconnected();
     } finally {
       state.resolving = false;
-      updateDemoButton();
+      updateOperationControls();
       await fetchCycleStatus();
-      if (state.demoEnabled) {
-        await loadDemoCatalog({ preserveCurrent: true });
-        if (action === "confirm") {
-          await loadDemoMovements({ preserveCurrent: true });
-        }
+      if (state.catalogEnabled) {
+        await loadCatalog({ preserveCurrent: true });
+      }
+      if (action === "confirm" && state.movementsEnabled) {
+        await loadMovements({ preserveCurrent: true });
       }
     }
   });
@@ -846,7 +847,7 @@ generateDemoOrderButton.addEventListener("click", () => {
     return;
   }
   state.generatingDemo = true;
-  updateDemoButton();
+  updateOperationControls();
   enqueue(async () => {
     try {
       const response = await fetch("/api/v1/demo-order", {
@@ -867,7 +868,7 @@ generateDemoOrderButton.addEventListener("click", () => {
       showFeedback("No se pudo conectar para generar el pedido");
     } finally {
       state.generatingDemo = false;
-      updateDemoButton();
+      updateOperationControls();
     }
   });
 });
@@ -875,48 +876,48 @@ generateDemoOrderButton.addEventListener("click", () => {
 for (const button of navigationButtons) {
   button.addEventListener("click", () => {
     selectView(button.dataset.view);
-    if (button.dataset.view === "catalog-view" && state.demoEnabled) {
-      enqueue(() => loadDemoCatalog({ preserveCurrent: true }));
+    if (button.dataset.view === "catalog-view" && state.catalogEnabled) {
+      enqueue(() => loadCatalog({ preserveCurrent: true }));
     }
-    if (button.dataset.view === "movements-view" && state.demoEnabled) {
-      enqueue(() => loadDemoMovements({ preserveCurrent: true }));
+    if (button.dataset.view === "movements-view" && state.movementsEnabled) {
+      enqueue(() => loadMovements({ preserveCurrent: true }));
     }
   });
 }
 
 refreshCatalogButton.addEventListener("click", () => {
-  enqueue(() => loadDemoCatalog({ preserveCurrent: true }));
+  enqueue(() => loadCatalog({ preserveCurrent: true }));
 });
 
 refreshMovementsButton.addEventListener("click", () => {
-  enqueue(() => loadDemoMovements({ preserveCurrent: true }));
+  enqueue(() => loadMovements({ preserveCurrent: true }));
 });
 
 catalogFilters.addEventListener("submit", (event) => {
   event.preventDefault();
-  enqueue(() => loadDemoCatalog({ preserveCurrent: true }));
+  enqueue(() => loadCatalog({ preserveCurrent: true }));
 });
 
 catalogFilters.addEventListener("reset", () => {
   window.setTimeout(() => {
-    enqueue(() => loadDemoCatalog({ preserveCurrent: true }));
+    enqueue(() => loadCatalog({ preserveCurrent: true }));
   }, 0);
 });
 
 movementFilters.addEventListener("submit", (event) => {
   event.preventDefault();
-  enqueue(() => loadDemoMovements({ preserveCurrent: true }));
+  enqueue(() => loadMovements({ preserveCurrent: true }));
 });
 
 movementFilters.addEventListener("reset", () => {
   window.setTimeout(() => {
-    enqueue(() => loadDemoMovements({ preserveCurrent: true }));
+    enqueue(() => loadMovements({ preserveCurrent: true }));
   }, 0);
 });
 
 renderLoading();
 enqueue(async () => {
-  await loadDemoMode();
+  await loadOperatorCapabilities();
   await fetchCycleStatus();
   scheduleNextPoll();
 });

@@ -1,4 +1,4 @@
-"""Apply confirmed demo operations to the isolated SQLite database."""
+"""Apply confirmed operations to the runtime SQLite database."""
 
 from pathlib import Path
 
@@ -13,17 +13,17 @@ _DELTA_SIGN = {"agregar": 1, "quitar": -1}
 _DISPLAY_UNITS = {"unidad": "unit", "unidades": "unit"}
 
 
-class DemoInventoryExecutor:
-    """Use the regular inventory and movement services for demo confirmations."""
+class InventoryExecutor:
+    """Use the regular inventory and movement services for confirmations."""
 
     def __init__(self, database_path: Path) -> None:
         self._database_path = database_path
 
     def execute(self, operation: PendingOperationView) -> ExecutionResult:
-        """Change the demo stock and append its movement atomically."""
+        """Change the stock and append its movement atomically."""
         sign = _DELTA_SIGN.get(operation.operation)
         if sign is None:
-            raise ValueError(f"unsupported demo operation {operation.operation!r}")
+            raise ValueError(f"unsupported operation {operation.operation!r}")
         delta = sign * operation.quantity
         unit = _DISPLAY_UNITS.get(operation.unit, operation.unit)
 
@@ -50,7 +50,7 @@ class DemoInventoryExecutor:
                         or existing.unit != unit
                     ):
                         raise ValueError(
-                            "demo operation id was already recorded with another change"
+                            "operation id was already recorded with another change"
                         )
                     return ExecutionResult(ExecutionStatus.SUCCESS)
 

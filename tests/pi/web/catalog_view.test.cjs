@@ -9,7 +9,7 @@ async function checkCatalogRows() {
     path.join(__dirname, "../../../src/pi/web/static/app.js"),
     "utf8",
   );
-  const start = source.indexOf("async function loadDemoCatalog(");
+  const start = source.indexOf("async function loadCatalog(");
   const end = source.indexOf("function updateMovementProductOptions(", start);
   assert.ok(start >= 0 && end > start);
 
@@ -32,7 +32,7 @@ async function checkCatalogRows() {
   ];
   const context = {
     URLSearchParams,
-    state: { movementProductOptionsLoaded: true, demoInventoryEnabled: false },
+    state: { movementProductOptionsLoaded: true, inventoryEnabled: false },
     document: { createDocumentFragment: element, createElement: element },
     formQuery: () => new URLSearchParams(),
     catalogFilters: {},
@@ -48,7 +48,7 @@ async function checkCatalogRows() {
   };
 
   vm.runInNewContext(source.slice(start, end), context);
-  await context.loadDemoCatalog();
+  await context.loadCatalog();
 
   assert.equal(context.catalogError.hidden, true);
   assert.equal(context.catalogContent.hidden, false);

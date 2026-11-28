@@ -7,15 +7,12 @@ from pi.demo.database import (
     default_demo_database_path,
     open_demo_database,
 )
-from pi.demo.executor import DemoInventoryExecutor
-from pi.demo.inventory import DemoInventoryReader
-from pi.demo.manual import DemoManualOperationCreator
-from pi.demo.movements import DemoMovementReader
 from pi.demo.order import DemoInterpretationClient, DemoOrderGenerator
 from pi.operation_contract import OperationValidator
+from pi.operator.executor import InventoryExecutor
 from pi.pending_operation import PendingOperationFlow
 from pi.product_catalog import ProductCatalog
-from pi.web.app import create_app
+from pi.web.app import create_inventory_app
 from pi.web.server import run_server
 from pi.web.settings import WebServerSettings
 
@@ -23,7 +20,7 @@ DEFAULT_DEMO_HOST = "127.0.0.1"
 DEFAULT_DEMO_PORT = 8124
 
 
-def main() -> None:
+def run_demo() -> None:
     """Start the isolated local database demo without GPIO, microphone or PC."""
     database_path = default_demo_database_path()
     connection = open_demo_database(database_path)
@@ -37,21 +34,13 @@ def main() -> None:
         flow = PendingOperationFlow(
             DemoInterpretationClient(coca_zero),
             validator,
-            executor=DemoInventoryExecutor(database_path),
+            executor=InventoryExecutor(database_path),
         )
-        app = create_app(
-            query_port=flow.query_port,
-            resolution_port=flow.resolution_port,
-            status_port=flow,
+        app = create_inventory_app(
+            flow,
+            validator,
+            database_path,
             demo_order_port=DemoOrderGenerator(flow),
-            demo_catalog_port=catalog,
-            demo_inventory_port=DemoInventoryReader(database_path),
-            demo_movement_port=DemoMovementReader(database_path),
-            demo_manual_operation_port=DemoManualOperationCreator(
-                flow,
-                validator,
-                catalog,
-            ),
         )
         settings = WebServerSettings(
             host=os.getenv("VOICESTOCK_DEMO_WEB_HOST", DEFAULT_DEMO_HOST),
@@ -67,5 +56,12 @@ def main() -> None:
         connection.close()
 
 
+def main() -> int:
+    """Keep the original command name as an alias of voicestock-pi."""
+    from pi.runtime import main as run
+
+    return run()
+
+
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

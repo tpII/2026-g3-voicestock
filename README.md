@@ -6,9 +6,10 @@ La Raspberry Pi captura audio con un botón y lo envía a la PC. Con
 `VOICESTOCK_AUDIO_PIPELINE=groq`, la PC transcribe el WAV con Groq Whisper
 y pide un borrador a `openai/gpt-oss-20b`. La Raspberry Pi valida el
 contrato, mantiene una sola operación pendiente en memoria y muestra la
-página para confirmarla o cancelarla. El inventario en SQLite ya guarda el catálogo, las existencias y el
-historial. Confirmar una operación de voz todavía no los modifica: el
-ejecutor provisional informa éxito y no escribe stock.
+página para confirmarla o cancelarla. La web muestra el catálogo, las
+existencias y el historial de la Raspberry Pi. Al confirmar una operación
+de voz o una carga manual, registra el movimiento y actualiza el stock en
+una transacción SQLite.
 
 El alcance aceptado para v0.5.0, con la limitación de productos ambiguos,
 está en [las notas de v0.5.0](docs/releases/v0.5.0.md). El servidor sigue

@@ -8,10 +8,10 @@ import httpx
 import pytest
 
 from pi.catalog import CatalogService, Category, Product
-from pi.demo.inventory import DemoInventoryReader
-from pi.demo.movements import DemoMovementReader
 from pi.movement_history import SQLiteMovementRecorder
 from pi.operation_contract import ProductQuery, ResolutionStatus
+from pi.operator.inventory import InventoryReader
+from pi.operator.movements import MovementReader
 from pi.product_catalog import ProductCatalog
 from pi.storage import apply_migrations, connect, transaction
 from pi.web.app import create_app
@@ -45,7 +45,7 @@ def test_movement_filters_combine_in_history_and_preserve_all_matches(
                 cause={"reason": "Test"},
             ).movement.movement_id
 
-    reader = DemoMovementReader(database)
+    reader = MovementReader(database)
     matches = reader.list_movements("zero", "remove", "2026-01-02", "2026-01-02")
     assert len({row["movement_id"] for row in matches}) == len(matches) == 51
     assert matches[0]["movement_id"] == latest_id
@@ -75,7 +75,7 @@ def test_movement_keeps_retired_product_details_and_original_operation_id(
         )
 
     assert ProductCatalog(database).list_products(name="agua") == []
-    [movement] = DemoMovementReader(database).list_movements(product_id="retired")
+    [movement] = MovementReader(database).list_movements(product_id="retired")
     assert movement["product"] == "Agua"
     assert movement["brand"] == "Marca B"
     assert movement["variant"] == "Sin gas"
@@ -136,9 +136,9 @@ def database(tmp_path: Path) -> Path:
 @pytest.fixture
 async def client(database: Path):
     app = create_app(
-        demo_catalog_port=ProductCatalog(database),
-        demo_inventory_port=DemoInventoryReader(database),
-        demo_movement_port=DemoMovementReader(database),
+        operator_catalog_port=ProductCatalog(database),
+        inventory_port=InventoryReader(database),
+        movement_port=MovementReader(database),
     )
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://testserver"
@@ -147,18 +147,18 @@ async def client(database: Path):
 
 
 async def test_catalog_search_and_empty_results(client: httpx.AsyncClient) -> None:
-    response = await client.get("/api/v1/demo/catalog", params={"search": "zero"})
+    response = await client.get("/api/v1/operator/catalog", params={"search": "zero"})
     assert response.status_code == 200
     assert [product["product_id"] for product in response.json()["products"]] == [
         "zero"
     ]
     assert response.json()["products"][0]["presentation"] == "2 L"
-    empty = await client.get("/api/v1/demo/catalog", params={"search": "missing"})
+    empty = await client.get("/api/v1/operator/catalog", params={"search": "missing"})
     assert empty.json() == {"products": []}
-    literal = await client.get("/api/v1/demo/catalog", params={"search": "%"})
+    literal = await client.get("/api/v1/operator/catalog", params={"search": "%"})
     assert literal.json() == {"products": []}
     combined = await client.get(
-        "/api/v1/demo/catalog",
+        "/api/v1/operator/catalog",
         params={"name": "cola", "brand": "Marca A", "variant": "zero"},
     )
     assert combined.status_code == 200
@@ -176,7 +176,7 @@ async def test_catalog_search_and_empty_results(client: httpx.AsyncClient) -> No
         ]
     }
     no_match = await client.get(
-        "/api/v1/demo/catalog", params={"brand": "Marca A", "variant": "sin gas"}
+        "/api/v1/operator/catalog", params={"brand": "Marca A", "variant": "sin gas"}
     )
     assert no_match.json() == {"products": []}
 
@@ -190,17 +190,17 @@ async def test_inventory_filters_use_current_stock_and_reject_bad_range(
     )
     connection.close()
     response = await client.get(
-        "/api/v1/demo/inventory",
+        "/api/v1/operator/inventory",
         params={"search": "cola", "minimum": 10, "maximum": 12},
     )
     assert response.status_code == 200
     assert response.json() == {
         "inventory": [{"product_id": "zero", "quantity": 11, "unit": "unit"}]
     }
-    empty = await client.get("/api/v1/demo/inventory", params={"minimum": 100})
+    empty = await client.get("/api/v1/operator/inventory", params={"minimum": 100})
     assert empty.json() == {"inventory": []}
     invalid = await client.get(
-        "/api/v1/demo/inventory", params={"minimum": 10, "maximum": 2}
+        "/api/v1/operator/inventory", params={"minimum": 10, "maximum": 2}
     )
     assert invalid.status_code == 422
 
@@ -212,10 +212,10 @@ async def test_reading_and_filtering_leave_stock_and_history_unchanged(
     before = connection.execute(
         "SELECT product_id, quantity FROM inventory_stock ORDER BY product_id"
     ).fetchall()
-    await client.get("/api/v1/demo/catalog", params={"search": "Marca A"})
-    await client.get("/api/v1/demo/inventory", params={"minimum": 1, "maximum": 9})
+    await client.get("/api/v1/operator/catalog", params={"search": "Marca A"})
+    await client.get("/api/v1/operator/inventory", params={"minimum": 1, "maximum": 9})
     await client.get(
-        "/api/v1/demo/movements",
+        "/api/v1/operator/movements",
         params={"product_id": "zero", "movement_type": "add"},
     )
     after = connection.execute(
@@ -251,7 +251,7 @@ async def test_movement_endpoint_preserves_history_and_returns_historical_balanc
             )
         before = connection.execute("SELECT * FROM inventory_movements").fetchall()
         response = await client.get(
-            "/api/v1/demo/movements", params={"product_id": "zero"}
+            "/api/v1/operator/movements", params={"product_id": "zero"}
         )
 
         assert response.status_code == 200
@@ -268,7 +268,7 @@ async def test_movement_endpoint_preserves_history_and_returns_historical_balanc
 
 def test_demo_readers_filter_without_changing_inventory(database: Path) -> None:
     catalog = ProductCatalog(database)
-    inventory = DemoInventoryReader(database)
+    inventory = InventoryReader(database)
     assert [row["product_id"] for row in catalog.list_products("zero")] == ["zero"]
     assert catalog.list_products("%") == []
     assert [
@@ -317,11 +317,11 @@ def test_catalog_listing_and_resolution_agree_on_active_products(
 
 
 def test_catalog_route_combines_product_filters(database: Path) -> None:
-    app = create_app(demo_catalog_port=ProductCatalog(database))
+    app = create_app(operator_catalog_port=ProductCatalog(database))
     endpoint = next(
         route.endpoint
         for route in app.routes
-        if getattr(route, "path", None) == "/api/v1/demo/catalog"
+        if getattr(route, "path", None) == "/api/v1/operator/catalog"
     )
     result = endpoint(name="cola", brand="marca a", variant="zero")
     assert [product["product_id"] for product in result["products"]] == ["zero"]

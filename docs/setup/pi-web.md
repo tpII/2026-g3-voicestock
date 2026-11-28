@@ -140,6 +140,10 @@ PC server, GPIO or production database, run:
 voicestock-pi --demo
 ```
 
+`voicestock-pi-demo-web --demo` starts the same demo. With either command,
+omitting `--demo` starts the integrated runtime and requires the Raspberry Pi
+arguments documented in the [runtime guide](pi-runtime.md).
+
 Open `http://127.0.0.1:8124/`, then select **Generar pedido de prueba**. The
 demo database is created and migrated automatically at
 `var/demo/voicestock-catalog.sqlite3` in the repository. It is separate from the
@@ -185,8 +189,6 @@ sqlite3 var/demo/voicestock-catalog.sqlite3 \
 
 ## What this command does not do
 
-`voicestock-pi-web` does not start `PendingOperationFlow`, and confirm does
-not update inventory. The single-process lifecycle is `voicestock-pi`. The
-real executor and durable idempotency are still outside the current
-workflow. See
-[the operation workflow](../architecture/pending-operation-flow.md#limits).
+`voicestock-pi-web` serves the page by itself. The integrated
+`voicestock-pi` command provides the operation flow, catalog, stock,
+movement history and manual adjustments against the Raspberry Pi database.

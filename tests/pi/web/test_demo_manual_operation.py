@@ -11,14 +11,14 @@ from threading import Barrier
 import pytest
 
 from pi.catalog import CatalogService, Category, Product
-from pi.demo.executor import DemoInventoryExecutor
-from pi.demo.manual import DemoManualOperationCreator
 from pi.demo.order import DemoInterpretationClient
 from pi.operation_contract import (
     CatalogProduct,
     InMemoryProductResolver,
     OperationValidator,
 )
+from pi.operator.executor import InventoryExecutor
+from pi.operator.manual import ManualOperationCreator
 from pi.pending_operation import PendingOperationFlow
 from pi.product_catalog import ProductCatalog
 from pi.storage import apply_migrations, connect
@@ -58,21 +58,19 @@ def manual_form(database: Path, catalog_product: CatalogProduct = PRODUCT):
     flow = PendingOperationFlow(
         DemoInterpretationClient(PRODUCT),
         validator,
-        executor=DemoInventoryExecutor(database),
+        executor=InventoryExecutor(database),
     )
     try:
         app = create_app(
             query_port=flow.query_port,
             resolution_port=flow.resolution_port,
             status_port=flow,
-            demo_manual_operation_port=DemoManualOperationCreator(
-                flow, validator, catalog
-            ),
+            manual_operation_port=ManualOperationCreator(flow, validator, catalog),
         )
         route = next(
             route
             for route in app.routes
-            if getattr(route, "path", None) == "/api/v1/demo/manual-operation"
+            if getattr(route, "path", None) == "/api/v1/operator/manual-operation"
         )
 
         def submit(quantity: int = 2):

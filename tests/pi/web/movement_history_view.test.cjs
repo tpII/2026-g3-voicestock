@@ -9,7 +9,7 @@ async function checkHistoricalBalance() {
     path.join(__dirname, "../../../src/pi/web/static/app.js"),
     "utf8",
   );
-  const start = source.indexOf("async function loadDemoMovements(");
+  const start = source.indexOf("async function loadMovements(");
   const end = source.indexOf("function formatMovementDate(", start);
   assert.ok(start >= 0 && end > start);
 
@@ -50,9 +50,9 @@ async function checkHistoricalBalance() {
   };
 
   vm.runInNewContext(source.slice(start, end), context);
-  await context.loadDemoMovements();
+  await context.loadMovements();
 
-  assert.deepEqual(requests, ["/api/v1/demo/movements"]);
+  assert.deepEqual(requests, ["/api/v1/operator/movements"]);
   assert.equal(context.movementsError.hidden, true);
   assert.equal(context.movementsRows.children[0].children[3].textContent, "8 unidades");
 }

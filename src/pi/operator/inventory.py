@@ -1,4 +1,4 @@
-"""Read current stock through InventoryService for the local web demo."""
+"""Read current stock through InventoryService for the operator web page."""
 
 from pathlib import Path
 
@@ -7,8 +7,8 @@ from pi.product_catalog import ProductCatalog
 from pi.storage import connect
 
 
-class DemoInventoryReader:
-    """Open a short-lived connection for each demo stock query."""
+class InventoryReader:
+    """Open a short-lived connection for each stock query."""
 
     def __init__(self, database_path: Path) -> None:
         self._database_path = database_path

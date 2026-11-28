@@ -32,12 +32,12 @@ process:
   `SqliteProductResolver`;
 - `OpeningSnapshotReader` for `GET /api/v1/catalog`, which opens that same
   file on the HTTP thread;
-- `ProvisionalOperationExecutor`, unless another executor is passed to
-  `build_runtime`;
-- FastAPI from `create_app`, with the flow's query port, resolution port,
-  the flow itself as the status port, and the snapshot reader.
+- `InventoryExecutor`, which updates stock and records the movement together
+  in the same SQLite transaction when the operator confirms;
+- the web application, which uses that database for catalog, stock and
+  movement queries and sends manual operations through the same pending flow.
 
-Confirm through this command does not change inventory. The PC client still
+The PC client still
 talks to whatever `VOICESTOCK_PC_URL` points at. The current PC audio handler
 is the stub described in the
 [workflow](../architecture/pending-operation-flow.md#information-flow).

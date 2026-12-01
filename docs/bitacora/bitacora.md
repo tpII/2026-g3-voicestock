@@ -1708,4 +1708,28 @@ La persistencia de stock e historial en la placa sigue siendo la de
 La sincronización HTTP del catálogo entre Pi y PC no tiene ejecución física.
 El procedimiento, sin resultados, está en
 [la validación de integración](../testing/product-catalog-integration.md).
-Confirmar una operación de voz sigue sin escribir stock.
+En esta fecha, confirmar una operación de voz todavía no escribía stock.
+
+## 1/12/2026
+
+### Confirmación con resultado terminal (`160683f`, `f06128a`)
+
+Confirmar, cancelar o rechazar por una regla de negocio deja una fila en
+`operation_results` (migración 6). Solo la confirmación aplica el delta de
+stock y agrega un movimiento, en la misma transacción SQLite. La operación
+pendiente sigue viviendo en memoria: al reiniciar el proceso se descarta y
+el arranque no ejecuta stock. El resultado terminal queda consultable por
+`operation_id`.
+
+Un id que ya tiene fila no se reutiliza para otra operación. Si igual se
+confirma una pendiente distinta con ese id, la respuesta es conflicto y esa
+pendiente no se borra. Cancelarla sí la descarta, sin escribir otra fila.
+La decisión es ADR-0017. El contrato es
+[la confirmación de una operación](../interfaces/operation-confirmation.md).
+
+En la máquina de desarrollo, al cerrar esos commits de código, `pytest`
+informó 949 pruebas pasadas y una falla ya conocida, ajena a esta feature:
+`tests/integration/test_pi_pc_roundtrip.py::test_refused_connection_is_reported`
+(`timeout` en lugar de `connection_failed` contra un puerto recién cerrado).
+Esa corrida no es una ejecución de CI publicada. No hay prueba de esta
+feature en la Raspberry Pi ni sobre la base operativa de la placa.

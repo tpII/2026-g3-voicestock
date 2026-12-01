@@ -8,8 +8,10 @@ through this HTTP API. The server runs on the Raspberry Pi.
 FastAPI is an adapter. A route calls `PendingOperationQueryPort`,
 `PendingOperationResolutionPort`, or `OperationCycleQueryPort` and maps the
 result. It does not own the pending operation, clear it, change the FSM, or
-execute inventory. Those rules live in `pi.pending_operation`, described in
-[the operation workflow](../architecture/pending-operation-flow.md).
+execute inventory. Those rules live in `pi.pending_operation` and
+`InventoryExecutor`, described in
+[the operation workflow](../architecture/pending-operation-flow.md) and
+[operation confirmation](operation-confirmation.md).
 
 The page that calls this API is described in the
 [pending operation page](pending-operation-web-ui.md). This document is only
@@ -28,6 +30,7 @@ no collection and no alternate route.
 | --- | --- | --- |
 | `GET` | `/api/v1/system-status` | `get_status()` |
 | `GET` | `/api/v1/pending-operation` | `get_current()` |
+| `GET` | `/api/v1/pending-operation/{operation_id}/result` | `get_result(operation_id)` |
 | `POST` | `/api/v1/pending-operation/{operation_id}/confirm` | `confirm(operation_id)` |
 | `POST` | `/api/v1/pending-operation/{operation_id}/cancel` | `cancel(operation_id)` |
 | `GET` | `/api/v1/catalog` | `read_snapshot()` |
@@ -136,7 +139,9 @@ The HTTP status comes from `ResolutionResult.status`:
 | `no_pending` | `404` | `no_pending` |
 | `stale_operation` | `409` | `stale_operation` |
 | `conflict` | `409` | `conflict` |
+| `rejected` | `409` | `rejected` |
 | `execution_failed` | `503` | `execution_failed` |
+| `outcome_unknown` | `503` | `outcome_unknown` |
 
 `200` body:
 
@@ -160,25 +165,45 @@ action that already won, not the one that was rejected:
 }
 ```
 
-On `stale_operation`, `execution_failed`, and `no_pending`,
-`resolved_action` is `null`. `no_pending` also has `operation_id` `null`,
-because the application result does not name a current operation. The other
-two repeat the requested id. A stale response does not include the id that
-is still current.
+On `stale_operation`, `execution_failed`, `outcome_unknown`, and
+`no_pending`, `resolved_action` is `null`. `no_pending` also has
+`operation_id` `null`,
+because the application result does not name a current operation. The others
+repeat the requested id. A stale response does not include the id that is
+still current.
 
 `already_resolved` is `200`, not `409`. A retry of the same action did not
-run the operation again, and the client's intent already holds. That memory
-is the in-process `last_resolution` from the
-[operation workflow](../architecture/pending-operation-flow.md). It is not
-durable idempotency. After a restart the same retry is not remembered.
+run the operation again, and the client's intent already holds. With
+`InventoryExecutor` that fact is the `operation_results` row. It survives a
+restart. The in-process `last_resolution` remains only for
+`ProvisionalOperationExecutor`, which writes no row.
+
+`rejected` is `409`. The body includes `reason`. Stock was not changed and
+no movement was written. The pending operation was cleared. `reason` is
+omitted from the JSON when it is null, so the other statuses do not grow a
+`reason` field.
+
+```json
+{
+  "status": "rejected",
+  "operation_id": "op-aaa",
+  "resolved_action": "confirm",
+  "reason": "insufficient_stock"
+}
+```
 
 `execution_failed` stays `503`. The route does not clear the pending
 operation. The application layer keeps it so the client can retry. The body
-has no exception text.
+has no exception text. This is a determined rollback: no terminal row was
+committed.
 
-Cancel does not produce `execution_failed` in the current application path.
-The HTTP map is shared with confirm, so a port that did return that status
-would still get `503`.
+`outcome_unknown` is also `503`, with `"status": "outcome_unknown"`. SQLite
+could not show whether a row exists. The client must not send another
+confirm until `GET .../result` or a later confirm can read the database.
+The body has no exception text.
+
+Cancel uses the same map. A business rejection is a confirm outcome, not a
+cancel outcome.
 
 ## Scenarios
 
@@ -188,29 +213,28 @@ table is only the HTTP result.
 
 | Situation | HTTP |
 | --- | --- |
-| `confirm(AAA)` succeeds, the response is lost, `confirm(AAA)` is sent again | `200` `already_resolved`. The executor is not run again. |
-| The page shows AAA, the current operation is already BBB, the page sends `confirm(AAA)` | `409` `stale_operation`. BBB is unchanged. |
-| AAA was confirmed, then `cancel(AAA)` arrives | `409` `conflict`. `resolved_action` is the action that already won. |
-| The executor fails | `503` `execution_failed`. The operation stays pending. |
-| `cancel(id)` | `200` `success` when that id is still current. Inventory is not executed. |
+| `confirm(AAA)` commits, the response is lost, `confirm(AAA)` is sent again | `200` `already_resolved` when the stored row matches. Stock is not changed again. |
+| The page shows AAA, the current operation is already BBB, and AAA has no terminal row | `409` `stale_operation`. BBB is unchanged. |
+| AAA was confirmed, then `cancel(AAA)` arrives | `409` `conflict`. `resolved_action` is `confirm`. |
+| Confirm would remove more units than are in stock | `409` `rejected`, `reason` `insufficient_stock`. No movement. The flow returns to idle. |
+| The executor rolls back and can see that no row exists | `503` `execution_failed`. The operation stays pending. |
+| The executor cannot read SQLite after an error | `503` `outcome_unknown`. No second execution until a read succeeds. |
+| `cancel(id)` of the current compatible operation | `200` `success`, `resolved_action` `cancel`. Stock and history are unchanged. The cancellation row remains. |
 
 There is no route that confirms whatever happens to be current. The path
 always names `operation_id`.
 
-`already_resolved` is not durable idempotency. The gateway remembers only
-`last_resolution` in memory. A process restart drops it.
+With `InventoryExecutor`, `200` `success` on confirm means the stock delta
+and its movement were committed. `200` `success` on cancel means a
+cancellation row was committed and stock was not changed.
+`ProvisionalOperationExecutor` still reports `success` without writing. The
+integrated runtime and the demo do not use it. Which process uses which
+executor is the
+[operation confirmation](operation-confirmation.md).
 
 Clearing the pending operation before `execute` is not this contract. A
-failed execution stays pending so the client can retry.
-
-`ProvisionalOperationExecutor` is what confirm calls in this increment. It
-reports success and does not change inventory. A `200` `success` from confirm
-does not mean stock was updated. `OperationConfirmationExecution` replaces
-that executor later. If a future real execution succeeds and the slot or FSM
-resolution then fails, a retry could run the effect again. That limit is
-recorded in the
-[operation workflow](../architecture/pending-operation-flow.md#concurrency).
-This API does not solve it.
+failed or unknown execution stays pending. A committed result is not lost
+when `clear` fails: the next read returns the row.
 
 A blank or whitespace `operation_id` is `422`:
 
@@ -238,9 +262,49 @@ When the route's port was not passed to `create_app`:
 ```
 
 Status `503`. `GET /api/v1/system-status` checks the status port.
-`GET /api/v1/pending-operation` checks the query port. Confirm and cancel
-check the resolution port. This is a different `503` body from
-`execution_failed`.
+`GET /api/v1/pending-operation` checks the query port. The result route,
+confirm, and cancel check the resolution port. This is a different `503`
+body from `execution_failed` and `outcome_unknown`.
+
+## Read a terminal result
+
+`GET /api/v1/pending-operation/{operation_id}/result`
+
+Returns the durable row, whether or not that id is still the pending
+operation. `Cache-Control` is `no-store`.
+
+`200`:
+
+```json
+{
+  "operation_id": "op-aaa",
+  "outcome": "confirmed",
+  "resolved_action": "confirm",
+  "origin": "voice",
+  "movement_id": "mov-1",
+  "reason": null
+}
+```
+
+`outcome` is `confirmed`, `cancelled`, or `rejected`. `origin` is `voice` or
+`manual`. `movement_id` is present for `confirmed` and null otherwise.
+`reason` is present for `rejected` and null otherwise.
+
+`404` when this id has no terminal row. That is not `no_pending`: the body
+names the requested id.
+
+```json
+{
+  "status": "not_found",
+  "operation_id": "op-aaa"
+}
+```
+
+`503` with `"status": "outcome_unknown"` when the row cannot be read. A
+blank id is the same `422` as confirm and cancel.
+
+This GET does not apply a delta. If a pending copy of a matching id is still
+in memory, reading the row releases that copy.
 
 ## What this API does not do
 
@@ -248,4 +312,5 @@ check the resolution port. This is a different `503` body from
 - It does not authenticate the caller.
 - It does not use CORS, TLS, or a push channel.
 - It does not cache the GET response.
-- It does not survive a process restart as an idempotency log.
+- It does not keep an unconfirmed operation across a process restart. A
+  terminal result does survive that restart.

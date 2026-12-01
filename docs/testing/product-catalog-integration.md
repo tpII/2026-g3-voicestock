@@ -122,6 +122,8 @@ Before and after A and B, record stock quantities and movement counts with
 `voicestock-pi-database status`.
 
 Expect those counts to be unchanged by synchronization and interpretation.
-Confirming the pending operation is out of scope: the provisional executor
-reports success and does not write stock. Do not record a stock change from
-confirm as a ProductCatalog result.
+This procedure does not confirm the pending operation. Confirmation is a
+separate step and, with `InventoryExecutor`, it does change stock. Do not
+record a stock change from confirm as a ProductCatalog result. The
+confirmation contract is
+[operation confirmation](../interfaces/operation-confirmation.md).

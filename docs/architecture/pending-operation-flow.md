@@ -9,6 +9,9 @@ consistent with the pending operation.
 
 The decision to keep that ownership in one in-process object is
 [ADR-0008](../decisions/0008-use-a-single-raspberry-pi-operation-workflow.md).
+How a confirmation changes stock is
+[operation confirmation](../interfaces/operation-confirmation.md)
+([ADR-0017](../decisions/0017-persist-terminal-operation-results.md)).
 How to start the process is the
 [integrated runtime](../setup/pi-runtime.md). The browser contract is the
 [pending-operation web API](../interfaces/pending-operation-web-api.md). What
@@ -28,9 +31,10 @@ The flow does:
   command can start.
 
 The flow does not capture audio, transcribe speech, speak HTTP, call a
-language model, apply product-matching rules, or write SQLite. Those belong
-to `AudioCapture` and `PushToTalkController`, the PC, `OperationValidator`,
-and a future inventory executor.
+language model, apply product-matching rules, or write SQLite itself. Those
+belong to `AudioCapture` and `PushToTalkController`, the PC,
+`OperationValidator`, and `InventoryExecutor`. The flow only orders the
+executor through the gateway.
 
 ## State machine
 
@@ -51,15 +55,15 @@ stateDiagram-v2
     RECORDING --> PROCESSING: recording accepted
     PROCESSING --> IDLE: transport, service, contract, or unexpected failure
     PROCESSING --> WAIT_CONFIRMATION: validated operation stored
-    WAIT_CONFIRMATION --> IDLE: confirm or cancel succeeded
-    WAIT_CONFIRMATION --> WAIT_CONFIRMATION: confirm execution failed
+    WAIT_CONFIRMATION --> IDLE: confirmed, cancelled, or business rejection
+    WAIT_CONFIRMATION --> WAIT_CONFIRMATION: execution failed or outcome unknown
 ```
 
 Entering and leaving:
 
 | Phase | Enters when | Leaves when | Allowed | Blocked |
 | --- | --- | --- | --- | --- |
-| `IDLE` | Process start, a failed attempt, or a successful confirm or cancel | `try_begin_recording()` accepts a press | Start a capture. Read status. | There is no pending operation to confirm or cancel. |
+| `IDLE` | Process start, a failed attempt, a confirm, a cancel, or a business rejection | `try_begin_recording()` accepts a press | Start a capture. Read status. Query a terminal result by id. | There is no pending operation to confirm or cancel. |
 | `RECORDING` | `try_begin_recording()` from `IDLE` | Capture error, or a finished recording that the flow accepts | Finish or fail the capture already started | Another capture. Confirm and cancel have nothing pending. |
 | `PROCESSING` | A recording is accepted while the phase is `RECORDING` | The PC answer is classified | Read status | A new capture. The pending slot is still empty, so confirm and cancel do not resolve an operation. |
 | `WAIT_CONFIRMATION` | A `PendingOperation` is stored | The gateway clears that operation | Confirm or cancel that `operation_id`. Read status | A new capture. A second pending operation. |
@@ -75,9 +79,12 @@ worker asks `try_begin_recording()` before it starts the microphone, and a
 - At most one pending operation exists.
 - `WAIT_CONFIRMATION` is the only phase that holds one.
 - `IDLE`, `RECORDING`, and `PROCESSING` hold none.
-- A successful confirm or cancel removes that operation and returns to `IDLE`.
-- A failed confirmation leaves the same operation pending. Cancel does not
-  call the executor.
+- A confirm, a cancel, or a business rejection that reaches a terminal row
+  removes that operation and returns to `IDLE`.
+- `execution_failed` and `outcome_unknown` leave the same operation pending.
+- Cancel calls the executor. With `InventoryExecutor` it stores a
+  cancellation and does not change stock. The provisional executor writes
+  nothing.
 
 If validation finishes after `close()`, the flow drops the result and returns
 to `IDLE` without storing an operation. If the phase is no longer
@@ -176,7 +183,7 @@ the inventory request the validator already accepted.
 
 | Field | Meaning |
 | --- | --- |
-| `operation_id` | Identifier generated on the Raspberry Pi (`uuid.uuid4()` unless a test supplies another factory). The PC does not assign it. |
+| `operation_id` | Identifier generated on the Raspberry Pi (`uuid.uuid4()` unless a test supplies another factory). The PC does not assign it. If that id already has a terminal row, the flow allocates a different id before publishing. |
 | `recognized_text` | Text the PC attached, after `strip()`. Missing, blank, or non-string input is stored as `""`. The flow does not invent a sentence. |
 | `validated_operation` | The `ValidatedOperation` from `OperationValidator`. |
 
@@ -202,31 +209,34 @@ JSON itself stays defined only in the
 | --- | --- |
 | `PendingOperationFlow` | Owns the phase and the domain object. Implements `PendingOperationSlot`: `current()` and `clear(operation_id)`. |
 | `PendingOperationSlot` | The seam the gateway uses. Not a second model. |
-| `PendingOperationGateway` | The only object that clears the slot. Applies confirm, cancel, stale ids, and the in-memory retry record. |
+| `PendingOperationGateway` | The only object that clears the slot. Applies confirm, cancel, stale ids, durable results, and the in-memory note used by the provisional executor. |
 | `PendingOperationQueryPort` | `get_current()`. The flow exposes the gateway as `query_port`. |
 | `PendingOperationResolutionPort` | `confirm(operation_id)` and `cancel(operation_id)`. The flow exposes the same gateway as `resolution_port`. |
 | `OperationExecutor` | Applies the inventory effect of one confirmation. It must not clear the slot or call the gateway. |
-| `ProvisionalOperationExecutor` | The executor the runtime uses when none is injected. `execute` returns success and changes nothing. |
+| `InventoryExecutor` | The executor used when a database is configured. Confirms in one SQLite transaction. |
+| `ProvisionalOperationExecutor` | Used only when no executor is injected. `execute` returns success and changes nothing. |
 
-The flow does not reimplement the gateway rules. Confirm runs the executor
-and clears the slot only after success. Cancel clears without calling the
-executor. A repeated confirm of an id already confirmed in this process
-returns `already_resolved` and does not execute again. The opposite action
-on that remembered id returns `conflict`. An id that is not the current one
-returns `stale_operation`. The HTTP mapping of those statuses is the
+The flow does not reimplement the gateway rules. The durable rules are the
+[operation confirmation](../interfaces/operation-confirmation.md). Confirm
+runs the executor and clears the slot only after a terminal success,
+cancellation, or business rejection. `execution_failed` and
+`outcome_unknown` do not clear it. A compatible resend returns the stored
+outcome and does not execute again. An incompatible resend returns
+`conflict`. Confirm of a different pending operation that collides with a
+terminal id returns `conflict` and leaves that pending operation in place.
+An id that is not the current one, and has no terminal row, returns
+`stale_operation`. The HTTP mapping is the
 [web API](../interfaces/pending-operation-web-api.md).
 
 `clear` returns the phase to `IDLE` only when the id still matches and the
-phase is `WAIT_CONFIRMATION`. A failed confirm never calls `clear`, so the
-operation stays pending.
+phase is `WAIT_CONFIRMATION`. A durable terminal result is still returned if
+`clear` fails. The next status read drops a pending operation whose stored
+result matches it.
 
-The gateway remembers only the previous resolution, in this process. That
-stops one lost HTTP response from executing twice. It is not durable
-idempotency. A restart forgets it.
-
-Real stock updates belong to a later executor that implements
-`OperationExecutor`. No web or HTTP change is required for that swap. Until
-then, a successful confirm does not modify inventory.
+The gateway still keeps one in-process note for the provisional executor.
+That note is not the durable record. `InventoryExecutor` reads
+`operation_results`. A restart forgets the pending operation and the note.
+It does not forget a terminal row, and it does not execute stock.
 
 ## Concurrency
 
@@ -257,16 +267,17 @@ Guarantees that follow from this:
 
 Limits:
 
-- State and the last resolution die with the process.
-- There is no durable idempotency and no recovery after a restart.
+- The pending operation and the provisional `last_resolution` die with the
+  process. A terminal row in `operation_results` does not.
 - The flow does not retry a failed capture or a failed PC request.
 - An unexpected exception from `AudioCapture.start()` is logged and reported
   as an `AudioStreamError`, so the worker stays alive and the flow can return
   to `IDLE`. That is a release of the current attempt, not a retry.
-- If a future executor changes stock and `clear` then fails, the gateway
-  reports `stale_operation` and does not remember a success. The provisional
-  executor makes that retry harmless. A real executor has to define that
-  boundary itself. This workflow does not.
+- If `InventoryExecutor` commits and `clear` then fails, the response is
+  still the durable outcome. The next status read removes a matching pending
+  operation, so a retry does not apply the delta again. The provisional
+  executor is not durable: a failed `clear` after its success is still
+  `stale_operation`.
 
 ## Errors
 
@@ -281,25 +292,31 @@ operation is stored.
 | Service result that is not a success | `IDLE` | none | `La PC no pudo interpretar el pedido. Presioná el botón para intentar de nuevo.` |
 | `ValidationRejection`, including a PC payload that is not a contract | `IDLE` | none | `El pedido no es una operación válida. Presioná el botón para intentar de nuevo.` |
 | Unexpected failure while sending, reading the response, or building the pending operation | `IDLE` | none | `Ocurrió un error inesperado. Presioná el botón para intentar de nuevo.` |
-| Confirm and the executor returns failure, or raises | `WAIT_CONFIRMATION` | kept | none from the flow; the page explains the failure |
-| Confirm success, or cancel success | `IDLE` | removed | cleared |
+| Confirm returns `execution_failed` or `outcome_unknown`, or raises | `WAIT_CONFIRMATION` | kept | none from the flow; the page explains the failure |
+| Confirm, cancel, or business rejection reaches a terminal row | `IDLE` | removed | cleared |
 
 A capture error is applied only while the phase is `RECORDING`. The same
 callback in another phase does not move the cycle.
 
-Advanced recovery, automatic retries, and persistence of a failed attempt are
-out of scope.
+The flow does not retry a failed capture or a failed PC request. Persistence
+of a terminal confirmation is the
+[operation confirmation](../interfaces/operation-confirmation.md), not a
+replay of the capture.
 
 ## Limits
 
-- The pending operation is not persisted.
-- Inventory is not modified.
-- No operation history is written.
-- Confirmation uses `ProvisionalOperationExecutor` unless a caller injects
-  another `OperationExecutor`.
-- The PC voice pipeline still depends on replacing `describe_received_audio`.
-- `recognized_text` is optional. The current contract does not require it.
-  The page hides that section when the string is empty.
+- The pending operation is not persisted. A terminal result is.
+- With `InventoryExecutor`, confirm modifies stock and appends one movement.
+  Cancel and a business rejection do neither.
+- `ProvisionalOperationExecutor` is not the runtime executor. It is the
+  stand-in when no executor is injected.
+- The PC voice pipeline still depends on replacing `describe_received_audio`
+  when the PC is left on the diagnostic stub. `groq` mode returns a contract;
+  this document does not record a physical run of that path through confirm.
+- `recognized_text` may be empty on the pending operation. The page hides
+  that section when the string is empty. A voice confirm whose text is blank
+  cannot be recorded as a movement, so that confirm fails technically and
+  stays pending.
 - A physical run of the whole path, from the button to a real PC contract
   and back to the page, is a separate validation. This document describes
   the implemented orchestration, not that demonstration.

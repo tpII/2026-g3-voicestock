@@ -10,8 +10,8 @@ changed, by how much, when, on which product and why.
 It lives in the same SQLite file as the catalog and the stock
 ([ADR-0014](../decisions/0014-keep-catalog-stock-and-history-in-one-pi-sqlite-database.md)).
 It does not change stock ([inventory stock](inventory-stock.md)), decide a
-delta, confirm or cancel operations (OperationConfirmationExecution) or show
-anything (InventoryWebApp).
+delta, confirm or cancel operations
+([operation confirmation](operation-confirmation.md)) or show anything.
 
 ```text
 OperationConfirmationExecution ── record ─────────┐
@@ -29,7 +29,7 @@ InventoryWebApp, E2E validation ─ find_movements ─┘   (append-only)
 | `delta` | Exact, non-zero, signed integer |
 | `quantity_before`, `quantity_after` | Balance around the change; `after = before + delta`, both zero or more |
 | `origin` | `voice_operation`, `manual_adjustment` or `initialization` |
-| `operation_id` | Id of the pending voice operation; required for voice, absent otherwise |
+| `operation_id` | Public id of a voice confirmation. Required for `voice_operation` and null otherwise |
 | `causation_key` | Idempotency key of the cause, see below |
 | `recorded_at` | UTC time from the Pi clock, microsecond precision |
 | `cause` | Non-empty JSON snapshot of why it happened, frozen when recorded |
@@ -50,14 +50,25 @@ A wrong movement is corrected with a new movement, never by editing history.
 
 | Origin | `operation_id` | `causation_key` |
 |---|---|---|
-| `voice_operation` | `PendingOperation.operation_id` | Always equal to `operation_id` |
-| `manual_adjustment` | Absent | Optional key chosen by the caller |
-| `initialization` | Absent | Optional key chosen by the caller |
+| `voice_operation` | The public `operation_id` | Always equal to `operation_id` |
+| `manual_adjustment` from a confirmation | `NULL` | The same public `operation_id` |
+| `manual_adjustment` from another caller | `NULL` | Optional key chosen by the caller |
+| `initialization` | `NULL` | Optional key chosen by the caller |
 
+The schema check is `(origin = 'voice_operation') = (operation_id IS NOT NULL)`,
+and a voice row must also have `causation_key = operation_id`.
 `(origin, causation_key)` is unique, so one voice operation can never produce
 two movements, and a manual or initialization cause with a key is recorded
-once. Movements without a key are never deduplicated. No `operation_id` is
-invented for movements that do not come from voice.
+once. Movements without a key are never deduplicated. A manual confirmation
+does not invent a voice `operation_id`. The public id of that confirmation
+lives in `operation_results` and in this row's `causation_key`.
+
+The same public id is not a second confirmation under the other origin.
+`operation_results.operation_id` is unique across voice and manual. The
+second attempt conflicts and does not write another movement. The movement
+table could theoretically hold the same text as a voice `operation_id` and
+as a manual `causation_key`, because uniqueness includes `origin`. The
+executor does not do that.
 
 The product must exist in the catalog and the unit must be its stock unit.
 While a product has movements, it cannot be deleted and its stock unit cannot
@@ -82,34 +93,15 @@ change.
 - An incomplete or inconsistent movement, or a database integrity failure,
   raises `InvalidMovementError` and stores nothing.
 
-A confirmed change follows this order, in one unit of work:
+`InventoryExecutor` opens one transaction, reads `operation_results` first,
+applies the delta, records the movement, and inserts the confirmed result.
+That order, including cancellation and rejection with no movement, is the
+[operation confirmation](operation-confirmation.md).
 
-```python
-from pi.inventory import InventoryService
-from pi.movement_history import SQLiteMovementRecorder
-from pi.storage import transaction
-
-stock = InventoryService(connection)
-recorder = SQLiteMovementRecorder(connection)
-
-with transaction(connection):
-    if recorder.find_by_causation("voice_operation", operation_id) is None:
-        level = stock.apply_delta(product_id, delta, unit)
-        recorder.record(
-            product_id=product_id,
-            delta=delta,
-            unit=unit,
-            quantity_before=level.quantity - delta,
-            quantity_after=level.quantity,
-            origin="voice_operation",
-            operation_id=operation_id,
-            cause={"recognized_text": recognized_text},
-        )
-```
-
-Checking the cause first is what makes a repeated confirmation change stock
-once: `record` deduplicates the movement, but only the caller can skip the
-delta.
+`record` can still return an existing movement for the same causation. Only
+the caller can skip a second `apply_delta`. The executor does that when the
+previous movement matches, and it then stores a confirmed result pointing at
+that movement. A mismatch is a conflict, not another delta.
 
 ## Querying
 
@@ -152,9 +144,10 @@ while page.next_cursor:
 - **Inventory.** Stock changes only through `pi.inventory`. Recording a
   movement never changes stock, and queries never derive stock from the
   history.
-- **Confirmation.** OperationConfirmationExecution maps an operation to a
-  delta, opens the unit of work, applies it and records the movement. The
-  history neither confirms nor clears the pending operation.
+- **Confirmation.** `InventoryExecutor` maps an operation to a delta, opens
+  the unit of work, applies it and records the movement. The history neither
+  confirms nor clears the pending operation. See
+  [operation confirmation](operation-confirmation.md).
 - **Web.** InventoryWebApp reads through `MovementHistoryReader` and never
   queries the tables directly. Screens, filters and HTTP endpoints are its
   own.

@@ -19,6 +19,8 @@ from pi.operation_contract import OperationValidator, ValidatedOperation
 from pi.pending_operation.confirmation import (
     ConfirmationRequest,
     OperationResultLookup,
+    ResendKind,
+    classify_resend,
 )
 from pi.pending_operation.executor import (
     OperationExecutor,
@@ -133,6 +135,12 @@ class PendingOperationFlow:
         """Place one validated manual operation in the same confirmation slot."""
         if not isinstance(validated_operation, ValidatedOperation):
             raise TypeError("validated_operation must be a ValidatedOperation")
+        operation_id = self._allocate_operation_id()
+        if operation_id is None:
+            logger.error(
+                "manual operation was not published; its id could not be checked"
+            )
+            return False
         with self._lock:
             if (
                 self._closed
@@ -143,7 +151,7 @@ class PendingOperationFlow:
             self._pending = PendingOperation.from_validated(
                 validated_operation,
                 recognized_text="",
-                operation_id=self._operation_ids(),
+                operation_id=operation_id,
                 origin=PendingOperationOrigin.MANUAL,
             )
             self._phase = OperationPhase.WAIT_CONFIRMATION
@@ -247,27 +255,54 @@ class PendingOperationFlow:
             self._closed = True
         self._jobs_pool.shutdown(wait=True)
 
-    def _release_terminal_result(self) -> None:
-        """Drop a pending operation that SQLite has already resolved.
+    def _allocate_operation_id(self) -> str | None:
+        """Return an id with no terminal row.
 
-        Startup never calls this with a pending operation: an unconfirmed
-        request lives only in memory and is gone when the process starts.
-        A failed read leaves the in-memory operation alone; confirm will not
-        apply it again until SQLite can be read.
+        The factory is used once. If that id already belongs to another
+        operation, a new id is minted. An unreadable database refuses the
+        publication instead of risking the occupied id.
+        """
+        candidates = [self._operation_ids()]
+        candidates.extend(str(uuid.uuid4()) for _ in range(7))
+        for candidate in candidates:
+            try:
+                occupied = self._result_lookup.find_result(candidate) is not None
+            except sqlite3.Error:
+                logger.exception("operation id %s could not be checked", candidate)
+                return None
+            if not occupied:
+                return candidate
+        logger.error("no free operation id could be allocated")
+        return None
+
+    def _release_terminal_result(self) -> None:
+        """Drop a pending operation that SQLite already resolved as itself.
+
+        A terminal row for the same id is not enough: a different origin or
+        effect must stay pending. Startup never calls this with a pending
+        operation. A failed read leaves the in-memory operation alone.
         """
         with self._lock:
-            pending_id = None if self._pending is None else self._pending.operation_id
-        if pending_id is None:
-            return
+            pending = self._pending
+            if pending is None or self._phase is not OperationPhase.WAIT_CONFIRMATION:
+                return
+            request = ConfirmationRequest(
+                operation_id=pending.operation_id,
+                origin=pending.origin,
+                recognized_text=pending.recognized_text,
+                validated_operation=pending.validated_operation,
+            )
         try:
-            stored = self._result_lookup.find_result(pending_id)
+            stored = self._result_lookup.find_result(request.operation_id)
         except sqlite3.Error:
             return
         if stored is None:
             return
+        if classify_resend(stored, request, stored.action) is not ResendKind.MATCH:
+            return
         with self._lock:
             pending = self._pending
-            if pending is None or pending.operation_id != pending_id:
+            if pending is None or pending.operation_id != request.operation_id:
                 return
             if self._phase is not OperationPhase.WAIT_CONFIRMATION:
                 return
@@ -315,11 +350,15 @@ class PendingOperationFlow:
             )
             self._abandon(_OPERATOR_MESSAGES.get(outcome.kind, UNEXPECTED))
             return
+        operation_id = self._allocate_operation_id()
+        if operation_id is None:
+            self._abandon(UNEXPECTED)
+            return
         try:
             pending = PendingOperation.from_validated(
                 outcome.validated_operation,
                 outcome.recognized_text,
-                operation_id=self._operation_ids(),
+                operation_id=operation_id,
             )
         except (TypeError, ValueError):
             logger.exception("validated operation could not become a pending operation")

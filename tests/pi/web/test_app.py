@@ -94,6 +94,8 @@ async def test_static_assets_are_served_from_the_application(
     assert "No hay stock suficiente" in page_script
     assert "No se pudo determinar el resultado" in page_script
     assert "La operación sigue pendiente" in page_script
+    assert "ya corresponde a otra operación" in page_script
+    assert "La operación ya fue resuelta." in page_script
     assert "/api/v1/system-status" in page_script
     assert "textContent" in page_script
     assert "recognizedSection.hidden" in page_script

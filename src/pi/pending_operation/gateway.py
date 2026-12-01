@@ -104,11 +104,24 @@ class PendingOperationGateway:
         if isinstance(stored, ResolutionResult):
             return stored
         if stored is not None:
+            request = self._request_if_current(operation_id)
+            if (
+                request is not None
+                and classify_resend(stored, request, stored.action)
+                is not ResendKind.MATCH
+            ):
+                if action is ResolvedAction.CANCEL and not self._slot.clear(
+                    operation_id
+                ):
+                    return _stale(operation_id)
+                return ResolutionResult(
+                    status=ResolutionStatus.CONFLICT,
+                    operation_id=operation_id,
+                    resolved_action=stored.action,
+                )
             return self._settle(
                 operation_id,
-                self._from_stored(
-                    stored, self._request_if_current(operation_id), action
-                ),
+                self._from_stored(stored, request, action),
                 requested=action,
             )
         remembered = self._remembered(operation_id, action)
@@ -204,6 +217,12 @@ class PendingOperationGateway:
             return _execution_failed(operation_id)
         if status is ExecutionStatus.UNCERTAIN:
             return _outcome_unknown(operation_id)
+        if status is ExecutionStatus.CONFLICT:
+            return ResolutionResult(
+                status=ResolutionStatus.CONFLICT,
+                operation_id=operation_id,
+                resolved_action=_as_action(execution.resolved_action) or requested,
+            )
         action = _as_action(execution.resolved_action) or requested
         cleared = self._slot.clear(operation_id)
         if not cleared and not execution.durable:
@@ -230,14 +249,6 @@ class PendingOperationGateway:
                 status=ResolutionStatus.ALREADY_RESOLVED,
                 operation_id=operation_id,
                 resolved_action=action,
-            )
-        if status is ExecutionStatus.CONFLICT and execution.resolved_action is not None:
-            winning = _as_action(execution.resolved_action)
-            self._remember(operation_id, winning, ResolutionStatus.SUCCESS)
-            return ResolutionResult(
-                status=ResolutionStatus.CONFLICT,
-                operation_id=operation_id,
-                resolved_action=winning,
             )
         return _execution_failed(operation_id)
 

@@ -562,3 +562,102 @@ def test_api_reports_confirmation_rejection_and_a_missing_result(
     assert idle.status_code == 200
     assert idle.json()["pending_operation"] is None
     assert snapshot(path)[0] == 6
+
+
+def _flow_with_fixed_id(
+    path: Path, executor: InventoryExecutor
+) -> PendingOperationFlow:
+    return PendingOperationFlow(
+        DemoInterpretationClient(PRODUCT),
+        OperationValidator(InMemoryProductResolver((PRODUCT,))),
+        executor,
+        operation_id_factory=lambda: "shared",
+        result_lookup=executor,
+    )
+
+
+def test_an_occupied_id_is_not_reused_for_a_different_pending(tmp_path: Path) -> None:
+    path = database(tmp_path)
+    executor = InventoryExecutor(path)
+    assert executor.execute(request(operation_id="shared")).status.value == "success"
+    operation = _flow_with_fixed_id(path, executor)
+    try:
+        assert operation.try_create_manual_pending(
+            ValidatedOperation(
+                operation="remove_stock",
+                product_id="cola",
+                product_name="Cola",
+                quantity=1,
+                unit="unit",
+            )
+        )
+        status = operation.get_status()
+        pending = status.pending_operation
+        assert pending is not None
+        assert pending.operation_id != "shared"
+        assert pending.quantity == 1
+        assert pending.operation == "quitar"
+        assert status.phase.value == "wait_confirmation"
+        assert status.operator_message is None
+        stored = operation.resolution_port.get_result("shared")
+        assert stored is not None
+        assert stored.outcome.value == "confirmed"
+        replay = operation.resolution_port.confirm("shared")
+        assert replay.status is ResolutionStatus.ALREADY_RESOLVED
+        assert replay.resolved_action is ResolvedAction.CONFIRM
+        still = operation.get_status().pending_operation
+        assert still is not None
+        assert still.operation_id == pending.operation_id
+        assert snapshot(path)[0] == 10
+        assert len(snapshot(path)[1]) == 1
+    finally:
+        operation.close()
+
+
+def test_confirming_a_colliding_pending_conflicts_and_keeps_it(
+    tmp_path: Path,
+) -> None:
+    path = database(tmp_path)
+    executor = InventoryExecutor(path)
+    operation = _flow_with_fixed_id(path, executor)
+    try:
+        assert operation.try_create_manual_pending(
+            ValidatedOperation(
+                operation="add_stock",
+                product_id="cola",
+                product_name="Cola",
+                quantity=3,
+                unit="unit",
+            )
+        )
+        created = operation.get_status().pending_operation
+        assert created is not None
+        assert created.operation_id == "shared"
+        voice = executor.execute(request(operation_id="shared", quantity=2))
+        assert voice.status.value == "success"
+
+        still = operation.get_status()
+        assert still.phase.value == "wait_confirmation"
+        assert still.pending_operation is not None
+        assert still.pending_operation.quantity == 3
+        conflict = operation.resolution_port.confirm("shared")
+        assert conflict.status is ResolutionStatus.CONFLICT
+        assert conflict.resolved_action is ResolvedAction.CONFIRM
+        after = operation.get_status()
+        assert after.phase.value == "wait_confirmation"
+        assert after.pending_operation is not None
+        assert after.pending_operation.quantity == 3
+        assert after.operator_message is None
+        stock, movements, results = snapshot(path)
+        assert stock == 10
+        assert len(movements) == 1
+        assert results == [
+            ("shared", "voice", "confirm", "confirmed", voice.movement_id, None)
+        ]
+        cancelled = operation.resolution_port.cancel("shared")
+        assert cancelled.status is ResolutionStatus.CONFLICT
+        assert operation.get_status().pending_operation is None
+        assert snapshot(path)[0] == 10
+        assert len(snapshot(path)[2]) == 1
+    finally:
+        operation.close()

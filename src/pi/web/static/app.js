@@ -68,6 +68,7 @@ const state = {
   resolving: false,
   failureOperationId: null,
   outcomeUnknownId: null,
+  conflictOperationId: null,
   terminalNotice: "",
   settledOperationId: null,
   pollDelayMs: POLL_INTERVAL_MS,
@@ -617,11 +618,13 @@ function sameSnapshot(operation) {
 function renderPending(operation) {
   const failureStillApplies = state.failureOperationId === operation.operation_id;
   const unknownStillApplies = state.outcomeUnknownId === operation.operation_id;
+  const conflictStillApplies = state.conflictOperationId === operation.operation_id;
   if (
     sameSnapshot(operation) &&
     !pendingCard.hidden &&
     !confirmButton.disabled &&
     !unknownStillApplies &&
+    !conflictStillApplies &&
     (state.failureOperationId === null || failureStillApplies)
   ) {
     state.operation = { operation_id: operation.operation_id };
@@ -638,6 +641,10 @@ function renderPending(operation) {
   if (unknownStillApplies) {
     operationNotice.hidden = false;
     operationNotice.textContent = UNKNOWN_RESULT_MESSAGE;
+  } else if (conflictStillApplies) {
+    operationNotice.hidden = false;
+    operationNotice.textContent =
+      "No se aplicó porque ese identificador ya corresponde a otra operación. La operación sigue pendiente.";
   } else if (failureStillApplies) {
     operationNotice.hidden = false;
   }
@@ -739,6 +746,7 @@ function cycleSignature(status) {
     pending: status.pending_operation || null,
     failure: state.failureOperationId,
     unknown: state.outcomeUnknownId,
+    conflict: state.conflictOperationId,
     settled: state.settledOperationId,
     notice: state.terminalNotice,
   });
@@ -768,6 +776,13 @@ function renderStatus(status) {
   }
   if (state.outcomeUnknownId !== null && state.outcomeUnknownId !== pendingId) {
     state.outcomeUnknownId = null;
+  }
+  if (state.conflictOperationId && state.conflictOperationId !== pendingId) {
+    if (!pendingId) {
+      state.terminalNotice = "La operación ya fue resuelta.";
+      state.settledOperationId = state.conflictOperationId;
+    }
+    state.conflictOperationId = null;
   }
   const signature = cycleSignature(status);
   if (signature === renderedSignature) {
@@ -922,7 +937,7 @@ function applyResolution(status, body, action, operationId) {
     return;
   }
   if (status === 409 && body && body.status === "conflict") {
-    settleOperation(operationId, "La operación ya fue resuelta.");
+    state.conflictOperationId = operationId;
     return;
   }
   if (status === 503 && body && body.status === "outcome_unknown") {

@@ -216,7 +216,7 @@ def test_the_database_command_initializes_and_reports(
     total = sum(INITIAL_STOCK.values())
     assert f"initial stock: {len(INITIAL_STOCK)} created, 0 already present" in first
     assert f"initial stock: 0 created, {len(INITIAL_STOCK)} already present" in second
-    assert "schema version: 5" in status
+    assert "schema version: 6" in status
     assert f"active products: {len(INITIAL_STOCK)}" in status
     assert f"stock records: {len(INITIAL_STOCK)} ({total} units)" in status
     assert "active products without stock: 0" in status

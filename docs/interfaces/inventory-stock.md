@@ -8,8 +8,9 @@ it. It answers "how many units of this product are there now?" and applies a
 signed change that someone else already decided on.
 
 It does not map an operation to a delta, confirm or cancel operations,
-record movements or expose HTTP. Those belong to OperationConfirmationExecution,
-InventoryMovementHistory and InventoryWebApp.
+record movements or expose HTTP. Those belong to
+[operation confirmation](operation-confirmation.md),
+[movement history](inventory-movement-history.md) and the web application.
 Why catalog, stock and history share one SQLite file is recorded in
 [ADR-0014](../decisions/0014-keep-catalog-stock-and-history-in-one-pi-sqlite-database.md).
 
@@ -19,9 +20,9 @@ InventoryWebApp ────────────────┼─► StockR
 tests, seed ────────────────────┘        (InventoryService)        catalog_products
 ```
 
-| Planned consumer | Uses |
+| Consumer | Uses |
 |---|---|
-| OperationConfirmationExecution | `get_stock` to evaluate, `apply_delta` to execute a confirmed operation |
+| [Operation confirmation](operation-confirmation.md) | `get_stock` to evaluate, `apply_delta` inside the confirm transaction |
 | InventoryWebApp | `get_stock` and `list_stock` to show inventory |
 | Initial stock load (`load_initial_stock`) | `create_stock_record`, `get_stock` and the movement recorder |
 

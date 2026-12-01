@@ -79,7 +79,7 @@ def test_version_3_data_survives_the_catalog_migration(tmp_path: Path) -> None:
 
     connection = connect(path)
     try:
-        assert apply_migrations(connection) == (4, 5)
+        assert apply_migrations(connection) == (4, 5, 6)
         assert apply_migrations(connection) == ()
 
         product = connection.execute(
@@ -136,7 +136,7 @@ def test_a_failed_upgrade_rolls_back_and_keeps_version_3(tmp_path: Path) -> None
     }
     assert "catalog_categories" not in tables
 
-    assert apply_migrations(connection) == (4, 5)
+    assert apply_migrations(connection) == (4, 5, 6)
     assert connection.execute("SELECT quantity FROM inventory_stock").fetchone() == (3,)
     connection.close()
 
@@ -181,7 +181,7 @@ def test_version_4_receives_only_the_integrity_migration(tmp_path: Path) -> None
 
     connection = connect(path)
     try:
-        assert apply_migrations(connection) == (5,)
+        assert apply_migrations(connection) == (5, 6)
         assert connection.execute(
             "SELECT product_id, quantity FROM inventory_stock"
         ).fetchone() == ("arroz-previo", 4)

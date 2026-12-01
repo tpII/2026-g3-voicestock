@@ -239,4 +239,4 @@ have not been executed on hardware are
 | Stable `product_id` | Pi `OperationValidator` |
 | Quantities | `pi.inventory` |
 | Movements | `pi.movement_history` |
-| Confirm writes stock | Not this feature. The provisional executor returns success and writes nothing. |
+| Confirm writes stock | Not this integration. `InventoryExecutor` does it after the operator confirms. See [operation confirmation](../interfaces/operation-confirmation.md). |

@@ -6,6 +6,7 @@ This protocol is not a second domain model.
 
 from typing import Protocol
 
+from pi.pending_operation.confirmation import ConfirmationRequest
 from pi.pending_operation.view import PendingOperationView
 
 
@@ -19,6 +20,9 @@ class PendingOperationSlot(Protocol):
 
     def current(self) -> PendingOperationView | None:
         """Return the current snapshot, or None when nothing is pending."""
+
+    def confirmation_request(self) -> ConfirmationRequest | None:
+        """Return the validated operation waiting to be resolved, if any."""
 
     def clear(self, operation_id: str) -> bool:
         """Drop the pending operation when its id still matches.

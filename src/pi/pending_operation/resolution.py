@@ -16,6 +16,8 @@ class ResolutionStatus(StrEnum):
     ALREADY_RESOLVED = "already_resolved"
     CONFLICT = "conflict"
     EXECUTION_FAILED = "execution_failed"
+    REJECTED = "rejected"
+    OUTCOME_UNKNOWN = "outcome_unknown"
 
 
 class ResolvedAction(StrEnum):
@@ -29,6 +31,11 @@ _ACTION_REQUIRED = {
     ResolutionStatus.SUCCESS,
     ResolutionStatus.ALREADY_RESOLVED,
     ResolutionStatus.CONFLICT,
+    ResolutionStatus.REJECTED,
+}
+_ID_ONLY = {
+    ResolutionStatus.EXECUTION_FAILED,
+    ResolutionStatus.OUTCOME_UNKNOWN,
 }
 
 
@@ -45,8 +52,11 @@ class ResolutionResult:
     status: ResolutionStatus
     operation_id: str | None = None
     resolved_action: ResolvedAction | None = None
+    reason: str | None = None
 
     def __post_init__(self) -> None:
+        if self.reason is not None and self.status is not ResolutionStatus.REJECTED:
+            raise ValueError("only a business rejection carries a reason")
         if self.status in _ACTION_REQUIRED:
             if not self.operation_id or self.resolved_action is None:
                 raise ValueError(
@@ -55,8 +65,8 @@ class ResolutionResult:
         elif self.status is ResolutionStatus.STALE_OPERATION:
             if not self.operation_id or self.resolved_action is not None:
                 raise ValueError("stale_operation carries only the requested id")
-        elif self.status is ResolutionStatus.EXECUTION_FAILED:
+        elif self.status in _ID_ONLY:
             if not self.operation_id or self.resolved_action is not None:
-                raise ValueError("execution_failed carries only the requested id")
+                raise ValueError(f"{self.status} carries only the requested id")
         elif self.operation_id is not None or self.resolved_action is not None:
             raise ValueError("no_pending does not name a resolved operation")

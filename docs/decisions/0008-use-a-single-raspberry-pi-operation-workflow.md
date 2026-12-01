@@ -74,6 +74,10 @@ process is composed is the
   when the process ends.
 - The cycle cannot outlive that process, and this ADR does not add a
   recovery store.
-- A later change still has to replace the provisional executor with real
+- A later change still had to replace the provisional executor with real
   inventory execution, and replace the PC audio stub with the voice
-  pipeline. Those are not part of this decision.
+  pipeline. Those were not part of this decision. Durable confirmation,
+  when a database is configured, is
+  [ADR-0017](0017-persist-terminal-operation-results.md). The pending
+  operation itself remains in memory, as this ADR decided. The PC stub
+  remains the default audio handler until `groq` mode is selected.

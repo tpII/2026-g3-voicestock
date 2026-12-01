@@ -11,8 +11,11 @@ single process starts is the
 [integrated runtime](../setup/pi-runtime.md).
 
 The sections below are kept as the record of that hand-off. Where they say
-the flow, the slot, or the runtime are still missing, that statement is out
-of date. Do not use this file as the source of truth for the cycle.
+the flow, the slot, the runtime, or a provisional executor are still the
+current confirmation path, that statement is out of date. Do not use this
+file as the source of truth for the cycle or for stock updates. The
+confirmation contract is
+[operation confirmation](../interfaces/operation-confirmation.md).
 
 The stable stack decision is
 [ADR-0009](../decisions/0009-use-in-process-fastapi-and-static-web-ui.md).

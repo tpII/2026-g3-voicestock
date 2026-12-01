@@ -32,8 +32,10 @@ process:
   `SqliteProductResolver`;
 - `OpeningSnapshotReader` for `GET /api/v1/catalog`, which opens that same
   file on the HTTP thread;
-- `InventoryExecutor`, which updates stock and records the movement together
-  in the same SQLite transaction when the operator confirms;
+- `InventoryExecutor`, which confirms, cancels, or rejects in one SQLite
+  transaction, as specified in
+  [operation confirmation](../interfaces/operation-confirmation.md).
+  Process start does not load a pending operation and does not execute one;
 - the web application, which uses that database for catalog, stock and
   movement queries and sends manual operations through the same pending flow.
 

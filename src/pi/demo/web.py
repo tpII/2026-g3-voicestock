@@ -31,10 +31,12 @@ def run_demo() -> None:
         coca_zero = catalog.get_product(COCA_COLA_ZERO_ID)
         if coca_zero is None:
             raise RuntimeError("the demo catalog is missing the test product")
+        executor = InventoryExecutor(database_path)
         flow = PendingOperationFlow(
             DemoInterpretationClient(coca_zero),
             validator,
-            executor=InventoryExecutor(database_path),
+            executor=executor,
+            result_lookup=executor,
         )
         app = create_inventory_app(
             flow,

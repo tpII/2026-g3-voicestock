@@ -187,7 +187,9 @@ productos contra esa base y publica el snapshot activo en
 `GET /api/v1/catalog`, con `ETag`. Antes de cada interpretación Groq, la PC
 pide ese snapshot: `200` lo instala y `304` reutiliza el que ya validó. El
 modelo ve alias como frases; el contrato lleva atributos canónicos. La Pi
-asigna el `product_id`. Confirmar sigue sin escribir stock.
+asigna el `product_id`. Sincronizar el catálogo no escribe stock. Confirmar
+una operación sí lo hace, en la transacción descrita en el
+[contrato de confirmación](docs/interfaces/operation-confirmation.md).
 
 - [Interfaz del catálogo](docs/interfaces/product-catalog.md)
 - [ADR-0006](docs/decisions/0006-identify-products-by-unique-attribute-match.md),
@@ -203,8 +205,9 @@ asigna el `product_id`. Confirmar sigue sin escribir stock.
 
 El ciclo implementado envía el WAV a la PC. Por defecto el servidor responde
 con el stub de diagnóstico. Con `VOICESTOCK_AUDIO_PIPELINE=groq` transcribe e
-interpreta el WAV y devuelve un contrato versión 1. La confirmación todavía
-no persiste stock.
+interpreta el WAV y devuelve un contrato versión 1. Confirmar esa operación
+persiste el resultado y, si corresponde, el stock. No hay una ejecución
+registrada de ese recorrido completo en la Raspberry Pi.
 
 - [Pipeline de audio en la PC](docs/setup/pc-audio-pipeline.md)
 - [Integración de captura e interpretación](docs/architecture/audio-interpretation-integration.md)
@@ -222,6 +225,8 @@ no persiste stock.
 - [ADR-0005: Whisper Small Q5 pendiente de validación en Pi](docs/decisions/0005-use-whisper-small-q5-for-offline-stt.md)
 - [Integración de captura, STT e interpretación](docs/architecture/audio-interpretation-integration.md)
 - [Ciclo de operación en la Raspberry Pi](docs/architecture/pending-operation-flow.md)
+- [Confirmación de una operación](docs/interfaces/operation-confirmation.md)
+- [ADR-0017: resultado terminal durable](docs/decisions/0017-persist-terminal-operation-results.md)
 - [Historial de movimientos de inventario](docs/interfaces/inventory-movement-history.md)
 - [ADR-0008: un solo orquestador del ciclo](docs/decisions/0008-use-a-single-raspberry-pi-operation-workflow.md)
 - [Runtime integrado de la Raspberry Pi](docs/setup/pi-runtime.md)
@@ -244,6 +249,8 @@ no persiste stock.
 - [Perfil ALSA del Logitech G435](docs/setup/alsa-microphone.md)
 - [Red local VoiceStock](docs/setup/local-network.md)
 - [Servidor web de la Raspberry Pi](docs/setup/pi-web.md)
+- [Confirmación de una operación](docs/interfaces/operation-confirmation.md)
+- [ADR-0017: resultado terminal durable](docs/decisions/0017-persist-terminal-operation-results.md)
 - [API de la operación pendiente](docs/interfaces/pending-operation-web-api.md)
 - [Página de la operación pendiente](docs/interfaces/pending-operation-web-ui.md)
 - [Stock del inventario en SQLite](docs/interfaces/inventory-stock.md)

@@ -86,4 +86,6 @@ catalog and does not need a Groq key.
 - Nothing notices a catalog edit until the next interpretation.
 - There is no multi-operator locking and no distributed conflict protocol.
 - Synchronization does not confirm an operation and does not change stock
-  or movement history. Confirmation remains provisional.
+  or movement history. When this ADR was accepted, confirmation was still
+  provisional. Durable confirmation is
+  [ADR-0017](0017-persist-terminal-operation-results.md).

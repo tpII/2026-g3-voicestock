@@ -84,7 +84,7 @@ PendingOperation  (waits for operator confirmation) PendingOperationFlow
 | `ServiceResult` | InterpretationService | PC → Raspberry Pi | Could the text be interpreted? | [This document](#serviceresult) |
 | `TransportEnvelope` | RaspberryPiPCCommunication | PC → Raspberry Pi | Did the message travel? | [Raspberry Pi–PC communication](pc-communication.md#responsibilities-by-layer) |
 | `ValidatedOperation` / `ValidationRejection` | OperationContractValidation | Raspberry Pi | A contract that identifies exactly one product and satisfies the domain rules, or a rejection with its reason. | [Operation contract](operation-contract.md#validating-a-payload-on-the-raspberry-pi); policy in [ADR-0006](../decisions/0006-identify-products-by-unique-attribute-match.md) |
-| `PendingOperation` | PendingOperationFlow | Raspberry Pi | A validated operation with its own identifier, waiting for confirmation. It does not modify inventory. | [Operation workflow](../architecture/pending-operation-flow.md#pending-operation) |
+| `PendingOperation` | PendingOperationFlow | Raspberry Pi | A validated operation with its own identifier, waiting for confirmation. Creating it does not modify inventory. Confirmation does, when the operator confirms. | [Operation confirmation](operation-confirmation.md) |
 
 The contract mapper exists (`pc.operation_contract.map_draft`) but is not yet
 wired into the service, because the only registered provider is the stub.

@@ -390,12 +390,86 @@ _CATALOG_INTEGRITY = Migration(
     ),
 )
 
+# Terminal outcome of one operator decision. ``operation_id`` is unique across
+# voice and manual operations: the same id is never a second operation, and
+# ``origin`` keeps a voice command from being replayed as a manual adjustment.
+# A confirmed row points at the movement it produced. A cancellation or a
+# business rejection has no movement. Rows are never updated or deleted.
+_OPERATION_RESULTS = Migration(
+    version=6,
+    name="create_operation_results",
+    statements=(
+        """
+        CREATE TABLE operation_results (
+            operation_id TEXT NOT NULL PRIMARY KEY
+                CHECK (typeof(operation_id) = 'text'
+                       AND length(trim(operation_id)) > 0),
+            origin TEXT NOT NULL CHECK (origin IN ('voice', 'manual')),
+            action TEXT NOT NULL CHECK (action IN ('confirm', 'cancel')),
+            status TEXT NOT NULL
+                CHECK (status IN ('confirmed', 'cancelled', 'rejected')),
+            product_id TEXT NOT NULL
+                CHECK (typeof(product_id) = 'text'
+                       AND length(trim(product_id)) > 0),
+            catalog_operation TEXT NOT NULL
+                CHECK (catalog_operation IN ('add_stock', 'remove_stock')),
+            quantity INTEGER NOT NULL
+                CHECK (typeof(quantity) = 'integer' AND quantity > 0),
+            unit TEXT NOT NULL
+                CHECK (typeof(unit) = 'text' AND length(trim(unit)) > 0),
+            delta INTEGER NOT NULL
+                CHECK (typeof(delta) = 'integer' AND delta <> 0),
+            movement_id TEXT
+                CHECK (movement_id IS NULL
+                       OR (typeof(movement_id) = 'text'
+                           AND length(trim(movement_id)) > 0)),
+            reason TEXT
+                CHECK (reason IS NULL
+                       OR (typeof(reason) = 'text'
+                           AND length(trim(reason)) > 0)),
+            CHECK (
+                (catalog_operation = 'add_stock' AND delta = quantity)
+                OR (catalog_operation = 'remove_stock' AND delta = -quantity)
+            ),
+            CHECK (
+                (action = 'confirm' AND status IN ('confirmed', 'rejected'))
+                OR (action = 'cancel' AND status = 'cancelled')
+            ),
+            CHECK ((status = 'confirmed') = (movement_id IS NOT NULL)),
+            CHECK ((status = 'rejected') = (reason IS NOT NULL)),
+            FOREIGN KEY (movement_id) REFERENCES inventory_movements (movement_id)
+                ON UPDATE RESTRICT ON DELETE RESTRICT
+        )
+        """,
+        """
+        CREATE UNIQUE INDEX operation_results_by_movement
+        ON operation_results (movement_id)
+        WHERE movement_id IS NOT NULL
+        """,
+        """
+        CREATE TRIGGER operation_results_are_never_updated
+        BEFORE UPDATE ON operation_results
+        BEGIN
+            SELECT RAISE(ABORT, 'operation results are append-only');
+        END
+        """,
+        """
+        CREATE TRIGGER operation_results_are_never_deleted
+        BEFORE DELETE ON operation_results
+        BEGIN
+            SELECT RAISE(ABORT, 'operation results are append-only');
+        END
+        """,
+    ),
+)
+
 MIGRATIONS: tuple[Migration, ...] = (
     _CATALOG_PRODUCTS,
     _INVENTORY_STOCK,
     _INVENTORY_MOVEMENTS,
     _CATALOG_IDENTITY,
     _CATALOG_INTEGRITY,
+    _OPERATION_RESULTS,
 )
 
 

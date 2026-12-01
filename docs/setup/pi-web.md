@@ -110,6 +110,7 @@ later runtime passes those ports into `create_app`. The contract is the
 ```text
 GET  /api/v1/system-status
 GET  /api/v1/pending-operation
+GET  /api/v1/pending-operation/{operation_id}/result
 POST /api/v1/pending-operation/{operation_id}/confirm
 POST /api/v1/pending-operation/{operation_id}/cancel
 ```

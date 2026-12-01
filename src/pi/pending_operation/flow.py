@@ -7,6 +7,7 @@ them and keeps the phase consistent.
 """
 
 import logging
+import sqlite3
 import threading
 import uuid
 from collections.abc import Callable
@@ -15,6 +16,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pi.audio.errors import AudioCaptureError
 from pi.communication import AudioInterpretationClient
 from pi.operation_contract import OperationValidator, ValidatedOperation
+from pi.pending_operation.confirmation import (
+    ConfirmationRequest,
+    OperationResultLookup,
+    ResendKind,
+    classify_resend,
+)
 from pi.pending_operation.executor import (
     OperationExecutor,
     ProvisionalOperationExecutor,
@@ -75,6 +82,7 @@ class PendingOperationFlow:
         *,
         delete_after_send: bool = True,
         operation_id_factory: Callable[[], str] | None = None,
+        result_lookup: OperationResultLookup | None = None,
     ) -> None:
         self._interpreter = PcResponseInterpreter(validator)
         self._delete_after_send = delete_after_send
@@ -84,6 +92,8 @@ class PendingOperationFlow:
             delete_after_send=delete_after_send,
         )
         self._operation_ids = operation_id_factory or (lambda: str(uuid.uuid4()))
+        chosen = executor if executor is not None else ProvisionalOperationExecutor()
+        self._result_lookup = result_lookup if result_lookup is not None else chosen
         self._jobs_pool = ThreadPoolExecutor(
             max_workers=1,
             thread_name_prefix="voicestock-operation-cycle",
@@ -94,10 +104,7 @@ class PendingOperationFlow:
         self._jobs = 0
         self._closed = False
         self._lock = threading.Condition()
-        self._gateway = PendingOperationGateway(
-            self,
-            executor if executor is not None else ProvisionalOperationExecutor(),
-        )
+        self._gateway = PendingOperationGateway(self, chosen)
 
     @property
     def query_port(self) -> PendingOperationQueryPort:
@@ -128,6 +135,12 @@ class PendingOperationFlow:
         """Place one validated manual operation in the same confirmation slot."""
         if not isinstance(validated_operation, ValidatedOperation):
             raise TypeError("validated_operation must be a ValidatedOperation")
+        operation_id = self._allocate_operation_id()
+        if operation_id is None:
+            logger.error(
+                "manual operation was not published; its id could not be checked"
+            )
+            return False
         with self._lock:
             if (
                 self._closed
@@ -138,7 +151,7 @@ class PendingOperationFlow:
             self._pending = PendingOperation.from_validated(
                 validated_operation,
                 recognized_text="",
-                operation_id=self._operation_ids(),
+                operation_id=operation_id,
                 origin=PendingOperationOrigin.MANUAL,
             )
             self._phase = OperationPhase.WAIT_CONFIRMATION
@@ -175,6 +188,7 @@ class PendingOperationFlow:
 
     def get_status(self) -> OperationCycleStatus:
         """Return the phase and the text the operator UI should show."""
+        self._release_terminal_result()
         with self._lock:
             phase = self._phase
             operator_message = self._operator_message
@@ -190,16 +204,30 @@ class PendingOperationFlow:
 
     def current(self) -> PendingOperationView | None:
         """Slot read used by the gateway. Returns a view, not the domain object."""
+        self._release_terminal_result()
         with self._lock:
             if self._pending is None:
                 return None
             return self._pending.to_view()
 
+    def confirmation_request(self) -> ConfirmationRequest | None:
+        """Validated operation and metadata for the executor. Not a display view."""
+        with self._lock:
+            pending = self._pending
+            if pending is None:
+                return None
+            return ConfirmationRequest(
+                operation_id=pending.operation_id,
+                origin=pending.origin,
+                recognized_text=pending.recognized_text,
+                validated_operation=pending.validated_operation,
+            )
+
     def clear(self, operation_id: str) -> bool:
         """Drop the pending operation when the gateway resolved this id.
 
-        A successful clear is the return to idle. A failed confirm never
-        reaches this method, so the operation stays pending.
+        A successful clear returns the cycle to idle. A technical failure
+        does not call clear, so that operation stays pending.
         """
         with self._lock:
             pending = self._pending
@@ -226,6 +254,61 @@ class PendingOperationFlow:
                 return
             self._closed = True
         self._jobs_pool.shutdown(wait=True)
+
+    def _allocate_operation_id(self) -> str | None:
+        """Return an id with no terminal row.
+
+        The factory is used once. If that id already belongs to another
+        operation, a new id is minted. An unreadable database refuses the
+        publication instead of risking the occupied id.
+        """
+        candidates = [self._operation_ids()]
+        candidates.extend(str(uuid.uuid4()) for _ in range(7))
+        for candidate in candidates:
+            try:
+                occupied = self._result_lookup.find_result(candidate) is not None
+            except sqlite3.Error:
+                logger.exception("operation id %s could not be checked", candidate)
+                return None
+            if not occupied:
+                return candidate
+        logger.error("no free operation id could be allocated")
+        return None
+
+    def _release_terminal_result(self) -> None:
+        """Drop a pending operation that SQLite already resolved as itself.
+
+        A terminal row for the same id is not enough: a different origin or
+        effect must stay pending. Startup never calls this with a pending
+        operation. A failed read leaves the in-memory operation alone.
+        """
+        with self._lock:
+            pending = self._pending
+            if pending is None or self._phase is not OperationPhase.WAIT_CONFIRMATION:
+                return
+            request = ConfirmationRequest(
+                operation_id=pending.operation_id,
+                origin=pending.origin,
+                recognized_text=pending.recognized_text,
+                validated_operation=pending.validated_operation,
+            )
+        try:
+            stored = self._result_lookup.find_result(request.operation_id)
+        except sqlite3.Error:
+            return
+        if stored is None:
+            return
+        if classify_resend(stored, request, stored.action) is not ResendKind.MATCH:
+            return
+        with self._lock:
+            pending = self._pending
+            if pending is None or pending.operation_id != request.operation_id:
+                return
+            if self._phase is not OperationPhase.WAIT_CONFIRMATION:
+                return
+            self._pending = None
+            self._phase = OperationPhase.IDLE
+            self._operator_message = None
 
     def _accept_recording(self) -> bool:
         if self._closed or self._phase is not OperationPhase.RECORDING:
@@ -267,11 +350,15 @@ class PendingOperationFlow:
             )
             self._abandon(_OPERATOR_MESSAGES.get(outcome.kind, UNEXPECTED))
             return
+        operation_id = self._allocate_operation_id()
+        if operation_id is None:
+            self._abandon(UNEXPECTED)
+            return
         try:
             pending = PendingOperation.from_validated(
                 outcome.validated_operation,
                 outcome.recognized_text,
-                operation_id=self._operation_ids(),
+                operation_id=operation_id,
             )
         except (TypeError, ValueError):
             logger.exception("validated operation could not become a pending operation")

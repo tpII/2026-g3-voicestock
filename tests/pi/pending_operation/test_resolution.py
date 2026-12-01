@@ -5,6 +5,7 @@ from fakes import (
     MemorySlot,
     ScriptedExecutor,
     coca_cola_view,
+    confirmation_for,
     other_view,
 )
 
@@ -32,15 +33,18 @@ def test_confirm_succeeds_and_clears_only_after_execution() -> None:
     assert result.operation_id == view.operation_id
     assert result.resolved_action is ResolvedAction.CONFIRM
     assert executor.calls == 1
-    assert executor.seen == [view]
+    assert executor.seen[0].operation_id == view.operation_id
+    assert executor.seen[0].validated_operation.operation == "add_stock"
+    assert executor.seen[0].validated_operation.unit == "unit"
     assert slot.current_view is None
     assert slot.clear_count == 1
     assert gateway.get_current() is None
 
 
 def test_provisional_executor_reports_success_without_clearing_by_itself() -> None:
-    view = coca_cola_view()
-    execution = ProvisionalOperationExecutor().execute(view)
+    execution = ProvisionalOperationExecutor().execute(
+        confirmation_for(coca_cola_view())
+    )
 
     assert execution == ExecutionResult(status=ExecutionStatus.SUCCESS)
 

@@ -12,6 +12,8 @@ from pi.pending_operation import (
     PendingOperationView,
     ResolutionResult,
 )
+from pi.pending_operation.confirmation import OperationOutcome, StoredOperationResult
+from pi.pending_operation.origin import PendingOperationOrigin
 from pi.pending_operation.resolution import ResolutionStatus, ResolvedAction
 
 
@@ -50,6 +52,7 @@ class ResolutionResponse(BaseModel):
     status: ResolutionStatus
     operation_id: str | None = None
     resolved_action: ResolvedAction | None = None
+    reason: str | None = None
 
     @classmethod
     def from_result(cls, result: ResolutionResult) -> "ResolutionResponse":
@@ -58,6 +61,32 @@ class ResolutionResponse(BaseModel):
             status=result.status,
             operation_id=result.operation_id,
             resolved_action=result.resolved_action,
+            reason=result.reason,
+        )
+
+
+class OperationResultResponse(BaseModel):
+    """Durable outcome of one operation id, queried after a lost response."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    operation_id: str
+    outcome: OperationOutcome
+    resolved_action: ResolvedAction
+    origin: PendingOperationOrigin
+    movement_id: str | None = None
+    reason: str | None = None
+
+    @classmethod
+    def from_stored(cls, result: StoredOperationResult) -> "OperationResultResponse":
+        """Copy the stored result without inventory balances."""
+        return cls(
+            operation_id=result.operation_id,
+            outcome=result.outcome,
+            resolved_action=result.action,
+            origin=result.origin,
+            movement_id=result.movement_id,
+            reason=result.reason,
         )
 
 

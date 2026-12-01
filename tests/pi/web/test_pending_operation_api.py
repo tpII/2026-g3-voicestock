@@ -42,6 +42,10 @@ class FakeResolutionPort:
         self.error = error
         self.confirmed: list[str] = []
         self.cancelled: list[str] = []
+        self.results: dict[str, object] = {}
+
+    def get_result(self, operation_id: str) -> object | None:
+        return self.results.get(operation_id)
 
     def confirm(self, operation_id: str) -> ResolutionResult:
         self.confirmed.append(operation_id)
@@ -160,6 +164,8 @@ async def test_get_reports_application_not_ready_without_a_query_port() -> None:
         (ResolutionStatus.STALE_OPERATION, None, 409),
         (ResolutionStatus.CONFLICT, ResolvedAction.CANCEL, 409),
         (ResolutionStatus.EXECUTION_FAILED, None, 503),
+        (ResolutionStatus.REJECTED, ResolvedAction.CONFIRM, 409),
+        (ResolutionStatus.OUTCOME_UNKNOWN, None, 503),
     ],
 )
 async def test_confirm_maps_application_results(
@@ -310,6 +316,7 @@ async def test_openapi_lists_the_pending_operation_routes() -> None:
     assert "/api/v1/pending-operation" in paths
     assert "/api/v1/pending-operation/{operation_id}/confirm" in paths
     assert "/api/v1/pending-operation/{operation_id}/cancel" in paths
+    assert "/api/v1/pending-operation/{operation_id}/result" in paths
 
 
 async def test_health_and_operator_page_still_work_without_ports() -> None:

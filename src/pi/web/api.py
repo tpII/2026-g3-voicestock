@@ -7,6 +7,7 @@ slot, the executor, or the FSM.
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
+from pi.pending_operation.confirmation import OperationResultUnavailable
 from pi.pending_operation.resolution import ResolutionResult, ResolutionStatus
 from pi.web.conditional import if_none_match_is_current, quoted_etag
 from pi.web.dependencies import (
@@ -20,6 +21,7 @@ from pi.web.dependencies import (
 )
 from pi.web.schemas import (
     CatalogSnapshotResponse,
+    OperationResultResponse,
     PendingOperationResponse,
     ResolutionResponse,
     SystemStatusResponse,
@@ -36,6 +38,8 @@ _HTTP_STATUS = {
     ResolutionStatus.STALE_OPERATION: 409,
     ResolutionStatus.CONFLICT: 409,
     ResolutionStatus.EXECUTION_FAILED: 503,
+    ResolutionStatus.REJECTED: 409,
+    ResolutionStatus.OUTCOME_UNKNOWN: 503,
 }
 
 
@@ -56,9 +60,12 @@ def resolution_http_response(result: ResolutionResult) -> JSONResponse:
     shared so confirm and cancel cannot drift.
     """
     body = ResolutionResponse.from_result(result)
+    payload = body.model_dump(mode="json")
+    if payload.get("reason") is None:
+        payload.pop("reason", None)
     return JSONResponse(
         status_code=_HTTP_STATUS[result.status],
-        content=body.model_dump(mode="json"),
+        content=payload,
     )
 
 
@@ -95,6 +102,35 @@ def read_pending_operation(query_port: QueryPortDep) -> Response:
         return Response(status_code=204, headers=NO_STORE)
     body = PendingOperationResponse.from_view(current)
     return JSONResponse(content=body.model_dump(mode="json"), headers=NO_STORE)
+
+
+@router.get("/pending-operation/{operation_id}/result")
+def read_operation_result(
+    operation_id: str,
+    resolution_port: ResolutionPortDep,
+) -> JSONResponse:
+    """Return the durable outcome, or 404 when this id was never resolved."""
+    operation_id = validated_operation_id(operation_id)
+    try:
+        found = resolution_port.get_result(operation_id)
+    except OperationResultUnavailable:
+        return resolution_http_response(
+            ResolutionResult(
+                status=ResolutionStatus.OUTCOME_UNKNOWN,
+                operation_id=operation_id,
+            )
+        )
+    if found is None:
+        return JSONResponse(
+            status_code=404,
+            content={"status": "not_found", "operation_id": operation_id},
+            headers=NO_STORE,
+        )
+    body = OperationResultResponse.from_stored(found)
+    return JSONResponse(
+        content=body.model_dump(mode="json"),
+        headers=NO_STORE,
+    )
 
 
 @router.post("/pending-operation/{operation_id}/confirm")

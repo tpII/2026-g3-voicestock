@@ -365,7 +365,11 @@ def test_confirm_uses_the_gateway_and_returns_to_idle(tmp_path: Path) -> None:
 
         assert result.status is ResolutionStatus.SUCCESS
         assert executor.calls == 1
-        assert executor.seen == [current]
+        seen = executor.seen[0]
+        assert seen.operation_id == current.operation_id
+        assert seen.validated_operation.operation == "add_stock"
+        assert seen.validated_operation.unit == "unit"
+        assert seen.validated_operation.quantity == 2
         assert flow.get_status().phase is OperationPhase.IDLE
         assert flow.query_port.get_current() is None
         assert flow.resolution_port.confirm(current.operation_id).status is (

@@ -90,6 +90,10 @@ async def test_static_assets_are_served_from_the_application(
     assert "javascript" in script.headers["content-type"]
     page_script = script.text
     assert "/api/v1/pending-operation" in page_script
+    assert "/result" in page_script
+    assert "No hay stock suficiente" in page_script
+    assert "No se pudo determinar el resultado" in page_script
+    assert "La operación sigue pendiente" in page_script
     assert "/api/v1/system-status" in page_script
     assert "textContent" in page_script
     assert "recognizedSection.hidden" in page_script

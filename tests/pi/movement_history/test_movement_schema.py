@@ -238,10 +238,7 @@ def test_the_history_does_not_redefine_catalog_or_operations(connection) -> None
     ]
 
     assert columns == ["sequence", *COLUMNS]
-    assert (
-        connection.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' "
-            "AND name LIKE '%operation%'"
-        ).fetchall()
-        == []
-    )
+    assert connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name LIKE '%operation%'"
+    ).fetchall() == [("operation_results",)]

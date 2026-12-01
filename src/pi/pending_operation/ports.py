@@ -6,6 +6,7 @@ pending operation or change the FSM.
 
 from typing import Protocol, runtime_checkable
 
+from pi.pending_operation.confirmation import StoredOperationResult
 from pi.pending_operation.resolution import ResolutionResult
 from pi.pending_operation.view import PendingOperationView
 
@@ -30,4 +31,7 @@ class PendingOperationResolutionPort(Protocol):
         """Execute and then resolve ``operation_id``, when it is still current."""
 
     def cancel(self, operation_id: str) -> ResolutionResult:
-        """Resolve ``operation_id`` without executing an inventory operation."""
+        """Resolve ``operation_id`` without changing stock."""
+
+    def get_result(self, operation_id: str) -> StoredOperationResult | None:
+        """Return the durable outcome of ``operation_id``, or None if unset."""

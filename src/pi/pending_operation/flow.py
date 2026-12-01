@@ -7,6 +7,7 @@ them and keeps the phase consistent.
 """
 
 import logging
+import sqlite3
 import threading
 import uuid
 from collections.abc import Callable
@@ -15,6 +16,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pi.audio.errors import AudioCaptureError
 from pi.communication import AudioInterpretationClient
 from pi.operation_contract import OperationValidator, ValidatedOperation
+from pi.pending_operation.confirmation import (
+    ConfirmationRequest,
+    OperationResultLookup,
+)
 from pi.pending_operation.executor import (
     OperationExecutor,
     ProvisionalOperationExecutor,
@@ -75,6 +80,7 @@ class PendingOperationFlow:
         *,
         delete_after_send: bool = True,
         operation_id_factory: Callable[[], str] | None = None,
+        result_lookup: OperationResultLookup | None = None,
     ) -> None:
         self._interpreter = PcResponseInterpreter(validator)
         self._delete_after_send = delete_after_send
@@ -84,6 +90,8 @@ class PendingOperationFlow:
             delete_after_send=delete_after_send,
         )
         self._operation_ids = operation_id_factory or (lambda: str(uuid.uuid4()))
+        chosen = executor if executor is not None else ProvisionalOperationExecutor()
+        self._result_lookup = result_lookup if result_lookup is not None else chosen
         self._jobs_pool = ThreadPoolExecutor(
             max_workers=1,
             thread_name_prefix="voicestock-operation-cycle",
@@ -94,10 +102,7 @@ class PendingOperationFlow:
         self._jobs = 0
         self._closed = False
         self._lock = threading.Condition()
-        self._gateway = PendingOperationGateway(
-            self,
-            executor if executor is not None else ProvisionalOperationExecutor(),
-        )
+        self._gateway = PendingOperationGateway(self, chosen)
 
     @property
     def query_port(self) -> PendingOperationQueryPort:
@@ -175,6 +180,7 @@ class PendingOperationFlow:
 
     def get_status(self) -> OperationCycleStatus:
         """Return the phase and the text the operator UI should show."""
+        self._release_terminal_result()
         with self._lock:
             phase = self._phase
             operator_message = self._operator_message
@@ -190,16 +196,30 @@ class PendingOperationFlow:
 
     def current(self) -> PendingOperationView | None:
         """Slot read used by the gateway. Returns a view, not the domain object."""
+        self._release_terminal_result()
         with self._lock:
             if self._pending is None:
                 return None
             return self._pending.to_view()
 
+    def confirmation_request(self) -> ConfirmationRequest | None:
+        """Validated operation and metadata for the executor. Not a display view."""
+        with self._lock:
+            pending = self._pending
+            if pending is None:
+                return None
+            return ConfirmationRequest(
+                operation_id=pending.operation_id,
+                origin=pending.origin,
+                recognized_text=pending.recognized_text,
+                validated_operation=pending.validated_operation,
+            )
+
     def clear(self, operation_id: str) -> bool:
         """Drop the pending operation when the gateway resolved this id.
 
-        A successful clear is the return to idle. A failed confirm never
-        reaches this method, so the operation stays pending.
+        A successful clear returns the cycle to idle. A technical failure
+        does not call clear, so that operation stays pending.
         """
         with self._lock:
             pending = self._pending
@@ -226,6 +246,34 @@ class PendingOperationFlow:
                 return
             self._closed = True
         self._jobs_pool.shutdown(wait=True)
+
+    def _release_terminal_result(self) -> None:
+        """Drop a pending operation that SQLite has already resolved.
+
+        Startup never calls this with a pending operation: an unconfirmed
+        request lives only in memory and is gone when the process starts.
+        A failed read leaves the in-memory operation alone; confirm will not
+        apply it again until SQLite can be read.
+        """
+        with self._lock:
+            pending_id = None if self._pending is None else self._pending.operation_id
+        if pending_id is None:
+            return
+        try:
+            stored = self._result_lookup.find_result(pending_id)
+        except sqlite3.Error:
+            return
+        if stored is None:
+            return
+        with self._lock:
+            pending = self._pending
+            if pending is None or pending.operation_id != pending_id:
+                return
+            if self._phase is not OperationPhase.WAIT_CONFIRMATION:
+                return
+            self._pending = None
+            self._phase = OperationPhase.IDLE
+            self._operator_message = None
 
     def _accept_recording(self) -> bool:
         if self._closed or self._phase is not OperationPhase.RECORDING:

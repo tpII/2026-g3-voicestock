@@ -136,6 +136,7 @@ def build_runtime(
         validator,
         executor,
         delete_after_send=delete_after_send,
+        result_lookup=executor,
     )
     controller = PushToTalkController(
         capture,

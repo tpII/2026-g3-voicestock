@@ -62,6 +62,27 @@ def test_spanish_text_is_sent_as_utf8_json() -> None:
     assert json.loads(request.content.decode("utf-8")) == {"text": text}
 
 
+def test_nested_service_error_code_is_preserved() -> None:
+    payload = {
+        "status": "error",
+        "payload": None,
+        "error": {
+            "code": "provider_unavailable",
+            "detail": "interpretation provider is unavailable",
+        },
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=_envelope(payload))
+
+    with _client(handler) as client:
+        envelope = client.interpret("arroz")
+
+    assert envelope.status == "success"
+    assert envelope.error is None
+    assert envelope.payload["error"]["code"] == "provider_unavailable"
+
+
 def test_payload_is_returned_intact_even_if_its_domain_content_is_odd() -> None:
     payload = {"status": "error", "whatever": [1, "dos", None], "nested": {}}
 

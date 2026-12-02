@@ -26,6 +26,11 @@ from pi.pending_operation.executor import (
     OperationExecutor,
     ProvisionalOperationExecutor,
 )
+from pi.pending_operation.failure import (
+    OperationFailure,
+    OperationFailureCategory,
+    category_for_outcome,
+)
 from pi.pending_operation.gateway import PendingOperationGateway
 from pi.pending_operation.operation import PendingOperation
 from pi.pending_operation.origin import PendingOperationOrigin
@@ -33,10 +38,7 @@ from pi.pending_operation.ports import (
     PendingOperationQueryPort,
     PendingOperationResolutionPort,
 )
-from pi.pending_operation.response import (
-    OutcomeKind,
-    PcResponseInterpreter,
-)
+from pi.pending_operation.response import PcResponseInterpreter
 from pi.pending_operation.status import (
     OperationCycleStatus,
     OperationPhase,
@@ -48,21 +50,6 @@ from pi.push_to_talk.result import AudioCaptureResult
 from shared.communication import TransportEnvelope
 
 logger = logging.getLogger(__name__)
-
-CAPTURE_FAILED = "No se pudo grabar el audio. Presioná el botón para intentar de nuevo."
-_OPERATOR_MESSAGES = {
-    OutcomeKind.TRANSPORT_ERROR: (
-        "No se pudo comunicar con la PC. Presioná el botón para intentar de nuevo."
-    ),
-    OutcomeKind.SERVICE_ERROR: (
-        "La PC no pudo interpretar el pedido. Presioná el botón para intentar de nuevo."
-    ),
-    OutcomeKind.CONTRACT_REJECTION: (
-        "El pedido no es una operación válida. "
-        "Presioná el botón para intentar de nuevo."
-    ),
-}
-UNEXPECTED = "Ocurrió un error inesperado. Presioná el botón para intentar de nuevo."
 
 
 class PendingOperationFlow:
@@ -100,7 +87,9 @@ class PendingOperationFlow:
         )
         self._phase = OperationPhase.IDLE
         self._pending: PendingOperation | None = None
-        self._operator_message: str | None = None
+        self._failure: OperationFailure | None = None
+        self._attempt = 0
+        self._inflight_attempt = 0
         self._jobs = 0
         self._closed = False
         self._lock = threading.Condition()
@@ -125,8 +114,9 @@ class PendingOperationFlow:
                 or self._pending is not None
             ):
                 return False
+            self._attempt += 1
             self._phase = OperationPhase.RECORDING
-            self._operator_message = None
+            self._failure = None
             return True
 
     def try_create_manual_pending(
@@ -155,23 +145,24 @@ class PendingOperationFlow:
                 origin=PendingOperationOrigin.MANUAL,
             )
             self._phase = OperationPhase.WAIT_CONFIRMATION
-            self._operator_message = None
+            self._failure = None
             return True
 
     def on_capture_completed(self, result: AudioCaptureResult) -> None:
         """Accept one finished recording and process it away from the caller."""
         with self._lock:
             accepted = self._accept_recording()
+            attempt = self._attempt
             if accepted:
                 self._jobs += 1
         if not accepted:
             self._discard(result)
             return
         try:
-            self._jobs_pool.submit(self._process, result)
+            self._jobs_pool.submit(self._process, result, attempt)
         except RuntimeError:
             logger.exception("operation cycle could not be scheduled")
-            self._abandon(UNEXPECTED)
+            self._fail(OperationFailureCategory.UNEXPECTED, attempt)
             with self._lock:
                 self._jobs -= 1
                 self._lock.notify_all()
@@ -179,27 +170,30 @@ class PendingOperationFlow:
 
     def on_capture_error(self, error: AudioCaptureError) -> None:
         """Drop a failed capture and return to idle. No operation is created."""
-        logger.warning("audio capture failed: %s", error)
+        logger.warning("audio capture failed: %s", type(error).__name__)
         with self._lock:
-            if self._phase is not OperationPhase.RECORDING:
+            if self._phase is not OperationPhase.RECORDING or self._pending is not None:
                 return
             self._phase = OperationPhase.IDLE
-            self._operator_message = CAPTURE_FAILED
+            self._failure = OperationFailure.for_category(
+                OperationFailureCategory.CAPTURE_FAILED
+            )
 
     def get_status(self) -> OperationCycleStatus:
         """Return the phase and the text the operator UI should show."""
         self._release_terminal_result()
         with self._lock:
             phase = self._phase
-            operator_message = self._operator_message
+            failure = self._failure
             pending = None if self._pending is None else self._pending.to_view()
         headline, detail = describe_phase(phase)
         return OperationCycleStatus(
             phase=phase,
             headline=headline,
             detail=detail,
-            operator_message=operator_message,
+            operator_message=None if failure is None else failure.message,
             pending_operation=pending,
+            failure=failure,
         )
 
     def current(self) -> PendingOperationView | None:
@@ -237,7 +231,7 @@ class PendingOperationFlow:
                 return False
             self._pending = None
             self._phase = OperationPhase.IDLE
-            self._operator_message = None
+            self._failure = None
             return True
 
     def wait_until_settled(self, timeout: float = 2.0) -> None:
@@ -308,7 +302,7 @@ class PendingOperationFlow:
                 return
             self._pending = None
             self._phase = OperationPhase.IDLE
-            self._operator_message = None
+            self._failure = None
 
     def _accept_recording(self) -> bool:
         if self._closed or self._phase is not OperationPhase.RECORDING:
@@ -316,43 +310,51 @@ class PendingOperationFlow:
         if self._pending is not None:
             return False
         self._phase = OperationPhase.PROCESSING
-        self._operator_message = None
+        self._failure = None
         return True
 
-    def _process(self, result: AudioCaptureResult) -> None:
+    def _process(self, result: AudioCaptureResult, attempt: int) -> None:
         try:
             try:
+                self._inflight_attempt = attempt
                 self._sender(result)
             except Exception:
                 logger.exception("operation cycle failed while sending the recording")
-                self._abandon(UNEXPECTED)
+                self._fail(OperationFailureCategory.UNEXPECTED, attempt)
         finally:
             with self._lock:
                 self._jobs -= 1
                 self._lock.notify_all()
 
-    def _on_sent(self, result: AudioCaptureResult, envelope: TransportEnvelope) -> None:
+    def _on_sent(
+        self,
+        result: AudioCaptureResult,
+        envelope: TransportEnvelope,
+        attempt: int | None = None,
+    ) -> None:
         del result
+        if attempt is None:
+            attempt = self._inflight_attempt
+        with self._lock:
+            if not self._attempt_is_processing(attempt):
+                return
         try:
             outcome = self._interpreter.interpret(envelope)
         except Exception:
             logger.exception("operation cycle failed while reading the PC response")
-            self._abandon(UNEXPECTED)
+            self._fail(OperationFailureCategory.UNEXPECTED, attempt)
             return
-        if (
-            outcome.kind is not OutcomeKind.ACCEPTED
-            or outcome.validated_operation is None
-        ):
+        if outcome.validated_operation is None:
+            category = category_for_outcome(outcome)
             logger.warning(
-                "operation cycle ended without a pending operation: %s (%s)",
-                outcome.kind,
-                outcome.detail,
+                "operation cycle ended without a pending operation: %s",
+                category,
             )
-            self._abandon(_OPERATOR_MESSAGES.get(outcome.kind, UNEXPECTED))
+            self._fail(category, attempt)
             return
         operation_id = self._allocate_operation_id()
         if operation_id is None:
-            self._abandon(UNEXPECTED)
+            self._fail(OperationFailureCategory.UNEXPECTED, attempt)
             return
         try:
             pending = PendingOperation.from_validated(
@@ -362,32 +364,39 @@ class PendingOperationFlow:
             )
         except (TypeError, ValueError):
             logger.exception("validated operation could not become a pending operation")
-            self._abandon(UNEXPECTED)
+            self._fail(OperationFailureCategory.UNEXPECTED, attempt)
             return
         with self._lock:
-            if (
-                self._phase is not OperationPhase.PROCESSING
-                or self._pending is not None
-            ):
+            if not self._attempt_is_processing(attempt):
                 logger.error("refusing to replace the current operation")
                 return
             if self._closed:
                 self._phase = OperationPhase.IDLE
-                self._operator_message = None
+                self._failure = None
                 return
             self._pending = pending
             self._phase = OperationPhase.WAIT_CONFIRMATION
-            self._operator_message = None
+            self._failure = None
 
-    def _abandon(self, message: str) -> None:
+    def _fail(self, category: OperationFailureCategory, attempt: int) -> None:
+        """Return this attempt to idle when it is still the active one.
+
+        A late result from an earlier attempt cannot clear a newer pending
+        operation or replace that cycle's failure. The HTTP client already
+        bounds the PC request, so this method does not start another timer.
+        """
         with self._lock:
-            if (
-                self._phase is not OperationPhase.PROCESSING
-                or self._pending is not None
-            ):
+            if not self._attempt_is_processing(attempt):
                 return
             self._phase = OperationPhase.IDLE
-            self._operator_message = message
+            self._failure = OperationFailure.for_category(category)
+
+    def _attempt_is_processing(self, attempt: int) -> bool:
+        return (
+            attempt == self._attempt
+            and self._phase is OperationPhase.PROCESSING
+            and self._pending is None
+        )
 
     def _discard(self, result: AudioCaptureResult) -> None:
         if self._delete_after_send:

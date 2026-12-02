@@ -3,11 +3,13 @@
 These models are the web contract. They are not the application dataclasses.
 """
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from pi.catalog import CatalogSnapshot
 from pi.pending_operation import (
     OperationCycleStatus,
+    OperationFailure,
+    OperationFailureCategory,
     OperationPhase,
     PendingOperationView,
     ResolutionResult,
@@ -90,6 +92,20 @@ class OperationResultResponse(BaseModel):
         )
 
 
+class OperationFailureResponse(BaseModel):
+    """Last pipeline failure the operator may see. No provider payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    category: OperationFailureCategory
+    message: str
+
+    @classmethod
+    def from_failure(cls, failure: OperationFailure) -> "OperationFailureResponse":
+        """Copy the category and its fixed message."""
+        return cls(category=failure.category, message=failure.message)
+
+
 class SystemStatusResponse(BaseModel):
     """Public phase of the Raspberry Pi operation cycle."""
 
@@ -99,17 +115,33 @@ class SystemStatusResponse(BaseModel):
     headline: str
     detail: str
     operator_message: str | None = None
+    failure: OperationFailureResponse | None = None
     pending_operation: PendingOperationResponse | None = None
+
+    @model_validator(mode="after")
+    def operator_message_matches_failure(self) -> "SystemStatusResponse":
+        """The legacy text and the structured failure describe the same attempt."""
+        if self.failure is not None and self.operator_message != self.failure.message:
+            raise ValueError("operator_message must match the failure message")
+        return self
 
     @classmethod
     def from_status(cls, status: OperationCycleStatus) -> "SystemStatusResponse":
         """Copy the cycle snapshot. The pending view stays the existing contract."""
         pending = status.pending_operation
+        failure = (
+            None
+            if status.failure is None
+            else OperationFailureResponse.from_failure(status.failure)
+        )
         return cls(
             phase=status.phase,
             headline=status.headline,
             detail=status.detail,
-            operator_message=status.operator_message,
+            operator_message=(
+                failure.message if failure is not None else status.operator_message
+            ),
+            failure=failure,
             pending_operation=(
                 None if pending is None else PendingOperationResponse.from_view(pending)
             ),

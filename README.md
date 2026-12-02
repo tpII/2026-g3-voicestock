@@ -96,10 +96,10 @@ voicestock-pi-client "agregá dos paquetes de arroz"
 ```
 
 El destino y el timeout se configuran con variables de entorno (por defecto
-`http://127.0.0.1:8000` y 10 segundos):
+`http://127.0.0.1:8000` y 60 segundos):
 
 ```bash
-VOICESTOCK_PC_URL=http://<ip-de-la-pc>:8123 VOICESTOCK_PC_TIMEOUT=10 \
+VOICESTOCK_PC_URL=http://<ip-de-la-pc>:8123 VOICESTOCK_PC_TIMEOUT=60 \
   voicestock-pi-client "agregá dos paquetes de arroz"
 ```
 

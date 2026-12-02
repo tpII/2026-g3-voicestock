@@ -31,10 +31,13 @@ responde con `received_audio` y no llama a Groq.
 
 La Raspberry no necesita la clave. El timeout del catálogo
 (`VOICESTOCK_CATALOG_TIMEOUT_SECONDS`, 5 por defecto) es solo de ese GET.
-Los de STT y del modelo siguen en 20. `VOICESTOCK_PC_TIMEOUT`, en la
-Raspberry, tiene que cubrir la transferencia más el catálogo, la
-transcripción y la interpretación. El valor por defecto es 10 segundos y
-puede no alcanzar. Hay que medirlo con un WAV real; no es un SLA.
+Los de STT y del modelo siguen en 20 y corren en la PC. `VOICESTOCK_PC_TIMEOUT`
+es otra variable: la usa el cliente de la Raspberry, por defecto 60 segundos,
+y HTTPX la aplica a cada fase de esa solicitud (conexión, envío y lectura).
+No suma el catálogo, la transcripción y el modelo, y no es un plazo absoluto
+de toda la operación. Si una fase de la Raspberry vence, el cliente sale con
+`timeout` y no reintenta. No hay un hilo que abandone la llamada y la deje
+corriendo.
 
 La plantilla sin secretos está en
 `config/pc-audio-pipeline.env.example`. No commitees la clave.
@@ -98,8 +101,12 @@ modelo.
 Un comando con cero operaciones o con más de una no se recorta: el resultado
 es `unsupported_command`.
 
-Una falla de STT o del modelo no produce un contrato exitoso. Los detalles
-no incluyen la clave ni el cuerpo del audio.
+Una falla de STT o del modelo no produce un contrato exitoso y no modifica
+inventario. Un timeout del modelo es `provider_timeout`. Una conexión
+fallida, o HTTP 429, 502, 503 y 504, es `provider_unavailable`. El resto de
+fallos del proveedor es `provider_failure`. El código viaja en el
+`ServiceResult`; el detalle no se usa para decidir. Los detalles no
+incluyen la clave ni el cuerpo del audio.
 
 ## Probar un WAV local
 

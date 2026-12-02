@@ -92,7 +92,7 @@ VOICESTOCK_PC_HOST=0.0.0.0 VOICESTOCK_PC_PORT=8123 voicestock-pc-server
 
 # Raspberry Pi
 export VOICESTOCK_PC_URL=http://192.168.50.2:8123
-export VOICESTOCK_PC_TIMEOUT=10
+export VOICESTOCK_PC_TIMEOUT=60
 voicestock-pi-client --audio grabacion.wav
 ```
 
@@ -112,9 +112,9 @@ The WAV files stay in `--output-directory`. Add `--delete-after-send` to
 delete each one once it was sent, whatever the answer. Without `--send-to-pc`
 the command only records, as before.
 
-The send runs on the push-to-talk worker. While it waits for the answer, at
-most `VOICESTOCK_PC_TIMEOUT` seconds, a new press is queued and handled
-afterwards.
+The send runs on the push-to-talk worker. While that one request is in
+flight, a new press is queued and handled afterwards. The wait is the
+per-phase client timeout below, not a second timer.
 
 ### Testing remotely over Tailscale
 
@@ -208,10 +208,11 @@ What the client does and does not do:
 - it validates only the HTTP status, the encoding and the envelope shape,
   never the payload.
 
-The timeout covers the whole exchange, including transcription and
-interpretation on the PC. With the real handler, two API calls happen before
-the answer: raise `VOICESTOCK_PC_TIMEOUT` if the default 10 seconds are not
-enough.
+The default `VOICESTOCK_PC_TIMEOUT` is 60 seconds and must be finite and
+positive. HTTPX applies it to each phase of this one request. It is not a
+measured budget for catalog synchronization plus transcription plus the
+model. Those PC stages have their own timeouts, described in the
+[PC pipeline](../setup/pc-audio-pipeline.md). The client does not retry.
 
 ### Push-to-talk consumer
 
@@ -338,8 +339,9 @@ Rules for the handler:
 - **Keep credentials and endpoints inside the handler's module**, as the
   [interpretation providers](interpretation-service.md) do. The transport
   knows nothing about them.
-- **Mind the time budget.** The Raspberry Pi waits at most
-  `VOICESTOCK_PC_TIMEOUT` seconds for transcription plus interpretation.
+- **Mind the time budget.** The Raspberry Pi client applies
+  `VOICESTOCK_PC_TIMEOUT` to each HTTP phase. That is separate from the
+  catalog, STT, and model timeouts on the PC.
 
 ## Automated verification
 

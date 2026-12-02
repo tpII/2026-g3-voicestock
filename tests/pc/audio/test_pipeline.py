@@ -9,7 +9,7 @@ import pytest
 from pc.audio.catalog import CatalogEntry
 from pc.audio.pipeline import build_pipeline
 from pc.communication.audio import ReceivedAudio
-from pc.interpretation.providers import ProviderError
+from pc.interpretation.providers import ProviderError, ProviderFailureKind
 from pc.interpretation.results import ServiceErrorCode
 from pc.main import create_pc_app, default_registry
 from pi.operation_contract import (
@@ -215,12 +215,24 @@ def test_unexpected_provider_error_then_a_valid_contract() -> None:
     assert "secret-provider-body" not in succeeded.model_dump_json()
 
 
-def test_provider_failure_does_not_create_a_contract() -> None:
+@pytest.mark.parametrize(
+    ("kind", "code"),
+    [
+        (ProviderFailureKind.TIMEOUT, ServiceErrorCode.PROVIDER_TIMEOUT),
+        (ProviderFailureKind.UNAVAILABLE, ServiceErrorCode.PROVIDER_UNAVAILABLE),
+        (ProviderFailureKind.FAILED, ServiceErrorCode.PROVIDER_FAILURE),
+    ],
+)
+def test_provider_failure_does_not_create_a_contract(
+    kind: ProviderFailureKind,
+    code: ServiceErrorCode,
+) -> None:
     result = _pipeline(
-        "texto", ProviderError("interpretation request timed out")
+        "texto",
+        ProviderError("interpretation request timed out", kind=kind),
     ).handle(_audio())
     assert result.error is not None
-    assert result.error.code is ServiceErrorCode.PROVIDER_FAILURE
+    assert result.error.code is code
     assert result.payload is None
 
 
@@ -250,3 +262,31 @@ async def test_http_contract_is_accepted_by_the_raspberry_validator() -> None:
     assert outcome.validated_operation.product_id == "arroz-marolio-1kg"
     assert outcome.validated_operation.quantity == 2
     assert "super-secret" not in response.text
+
+
+async def test_provider_timeout_code_is_transported_without_a_contract() -> None:
+    pipeline = _pipeline(
+        "texto",
+        ProviderError(
+            "interpretation request timed out",
+            kind=ProviderFailureKind.TIMEOUT,
+        ),
+    )
+    app = create_pc_app(default_registry(), "stub", audio_handler=pipeline.handle)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://testserver"
+    ) as client:
+        response = await client.post(
+            "/api/v1/interpret-audio",
+            content=_wav_bytes(),
+            headers={"content-type": "audio/wav"},
+        )
+
+    assert response.status_code == 200
+    envelope = response.json()
+    assert envelope["status"] == "success"
+    assert envelope["error"] is None
+    assert envelope["payload"]["status"] == "error"
+    assert envelope["payload"]["payload"] is None
+    assert envelope["payload"]["error"]["code"] == "provider_timeout"

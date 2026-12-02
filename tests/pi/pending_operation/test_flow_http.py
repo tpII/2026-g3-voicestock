@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fakes import ScriptedExecutor
-from test_flow import EnvelopeClient, _finish, _flow, _success, _wav
+from test_flow import EnvelopeClient, _finish, _flow, _service_error, _success, _wav
 
 from pi.pending_operation import ExecutionResult, ExecutionStatus
 from pi.web.app import create_app
@@ -47,6 +47,8 @@ async def test_the_live_cycle_is_visible_and_confirm_returns_to_idle(
             assert idle.json()["headline"] == "Listo para escuchar"
             assert idle.json()["detail"] == "Presioná el botón para hablar"
             assert idle.json()["pending_operation"] is None
+            assert idle.json()["failure"] is None
+            assert idle.json()["operator_message"] is None
 
             assert flow.try_begin_recording() is True
             recording = await client.get("/api/v1/system-status")
@@ -122,5 +124,30 @@ async def test_a_failed_confirm_keeps_the_operation_on_the_status(
             body = status.json()
             assert body["phase"] == "wait_confirmation"
             assert body["pending_operation"]["operation_id"] == pending.operation_id
+            assert body["failure"] is None
     finally:
         flow.close()
+
+
+async def test_a_pipeline_failure_is_visible_without_a_pending(
+    tmp_path: Path,
+) -> None:
+    secret = "Bearer secret-key"
+    flow = _flow(
+        EnvelopeClient(_service_error("provider_not_configured", secret)),
+    )
+    try:
+        _finish(flow, _wav(tmp_path / "take.wav"))
+        async with client_for(flow) as client:
+            response = await client.get("/api/v1/system-status")
+    finally:
+        flow.close()
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["phase"] == "idle"
+    assert body["pending_operation"] is None
+    assert body["failure"]["category"] == "provider_not_configured"
+    assert body["operator_message"] == body["failure"]["message"]
+    assert secret not in response.text
+    assert "provider_not_configured" not in body["operator_message"]

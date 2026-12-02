@@ -44,6 +44,10 @@
             <p id="loading-message" class="workspace-message">Conectando...</p>
             <p id="system-message" class="workspace-message" hidden></p>
             <p id="pending-operation-message" class="workspace-message" hidden>Revisá la operación pendiente para confirmarla o cancelarla.</p>
+            <p id="reconciliation-notice" class="reconciliation-notice" role="status" hidden></p>
+            <button type="button" id="dismiss-reconciliation" class="button button-secondary reconciliation-dismiss" hidden>
+              Dejar de seguir
+            </button>
             <section id="pending-card" class="operation-card" hidden aria-labelledby="confirmation-message">
               <p id="operation-notice" class="operation-notice" hidden></p>
               <p class="eyebrow">Operación pendiente</p>
@@ -90,6 +94,7 @@
               </svg>
               <h1 id="operation-title">Listo para escuchar</h1>
               <p id="idle-detail">Presioná el botón para hablar</p>
+              <p id="pipeline-failure" class="pipeline-failure" role="alert" hidden></p>
               <p id="operator-message" class="operator-message" hidden></p>
             </div>
             <div id="activity-state" class="empty-state" hidden>

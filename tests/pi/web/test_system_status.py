@@ -5,13 +5,17 @@ from contextlib import asynccontextmanager
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from pi.pending_operation import (
     OperationCycleStatus,
+    OperationFailure,
+    OperationFailureCategory,
     OperationPhase,
     PendingOperationView,
 )
 from pi.web.app import create_app
+from pi.web.schemas import OperationFailureResponse, SystemStatusResponse
 
 pytestmark = pytest.mark.anyio
 
@@ -84,6 +88,7 @@ async def test_system_status_returns_the_public_phase() -> None:
         "headline": "Operación pendiente de confirmación",
         "detail": "",
         "operator_message": None,
+        "failure": None,
         "pending_operation": {
             "operation_id": "op-aaa",
             "recognized_text": "sumá dos",
@@ -95,3 +100,65 @@ async def test_system_status_returns_the_public_phase() -> None:
         },
     }
     assert port.calls == 1
+
+
+async def test_system_status_has_no_failure_while_idle() -> None:
+    port = FakeStatusPort(
+        OperationCycleStatus(
+            phase=OperationPhase.IDLE,
+            headline="Listo para escuchar",
+            detail="Presioná el botón para hablar",
+            operator_message=None,
+            pending_operation=None,
+        )
+    )
+    async with client_for(status_port=port) as client:
+        response = await client.get("/api/v1/system-status")
+
+    assert response.status_code == 200
+    assert response.json()["phase"] == "idle"
+    assert response.json()["failure"] is None
+    assert response.json()["operator_message"] is None
+    assert response.json()["pending_operation"] is None
+
+
+async def test_system_status_reports_the_last_pipeline_failure() -> None:
+    failure = OperationFailure.for_category(OperationFailureCategory.CAPTURE_FAILED)
+    port = FakeStatusPort(
+        OperationCycleStatus(
+            phase=OperationPhase.IDLE,
+            headline="Listo para escuchar",
+            detail="Presioná el botón para hablar",
+            operator_message=failure.message,
+            pending_operation=None,
+            failure=failure,
+        )
+    )
+    async with client_for(status_port=port) as client:
+        response = await client.get("/api/v1/system-status")
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["phase"] == "idle"
+    assert body["pending_operation"] is None
+    assert body["failure"] == {
+        "category": "capture_failed",
+        "message": failure.message,
+    }
+    assert body["operator_message"] == failure.message
+    assert set(body["failure"]) == {"category", "message"}
+    assert "Bearer" not in response.text
+
+
+def test_system_status_rejects_a_message_that_contradicts_the_failure() -> None:
+    failure = OperationFailure.for_category(
+        OperationFailureCategory.PROVIDER_NOT_CONFIGURED
+    )
+    with pytest.raises(ValidationError):
+        SystemStatusResponse(
+            phase=OperationPhase.IDLE,
+            headline="Listo para escuchar",
+            detail="Presioná el botón para hablar",
+            operator_message="Bearer secret-key",
+            failure=OperationFailureResponse.from_failure(failure),
+        )

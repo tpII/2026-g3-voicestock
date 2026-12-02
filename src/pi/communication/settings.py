@@ -6,7 +6,11 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 DEFAULT_PC_URL = "http://127.0.0.1:8000"
-DEFAULT_TIMEOUT_SECONDS = 10.0
+# Wait for one complete PC request. httpx applies the value to each phase
+# (connect, write, read, pool), so it is not one wall-clock budget for
+# catalog, speech-to-text and the model. The client returns ``timeout`` when
+# a phase exceeds it and does not retry.
+DEFAULT_TIMEOUT_SECONDS = 60.0
 
 
 @dataclass(frozen=True, slots=True)

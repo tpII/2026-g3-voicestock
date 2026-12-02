@@ -10,6 +10,7 @@ from fakes import ScriptedExecutor
 
 from pi.audio.artifact import AudioArtifact
 from pi.audio.errors import AudioStreamError
+from pi.communication import ClientErrorCode
 from pi.operation_contract import (
     InMemoryProductResolver,
     OperationValidator,
@@ -18,16 +19,11 @@ from pi.operation_contract import (
 from pi.pending_operation import (
     ExecutionResult,
     ExecutionStatus,
+    OperationFailureCategory,
     OperationPhase,
     PendingOperationFlow,
     ResolutionStatus,
 )
-from pi.pending_operation.flow import (
-    _OPERATOR_MESSAGES,
-    CAPTURE_FAILED,
-    UNEXPECTED,
-)
-from pi.pending_operation.response import OutcomeKind
 from pi.push_to_talk import (
     AudioCaptureResult,
     PushToTalkController,
@@ -105,12 +101,15 @@ def _success(payload: object | None = None) -> TransportEnvelope:
     )
 
 
-def _service_error() -> TransportEnvelope:
+def _service_error(
+    code: str = "provider_failure",
+    detail: str = "model down",
+) -> TransportEnvelope:
     return TransportEnvelope.success(
         {
             "status": "error",
             "payload": None,
-            "error": {"code": "provider_failure", "detail": "model down"},
+            "error": {"code": code, "detail": detail},
         }
     )
 
@@ -215,35 +214,47 @@ def test_a_second_capture_cannot_replace_the_pending_operation(
 
 
 @pytest.mark.parametrize(
-    ("envelope", "kind"),
+    ("envelope", "category", "validates"),
     [
-        (TransportEnvelope.failure("timeout", "slow"), OutcomeKind.TRANSPORT_ERROR),
-        (_service_error(), OutcomeKind.SERVICE_ERROR),
+        (
+            TransportEnvelope.failure("timeout", "slow"),
+            OperationFailureCategory.COMMUNICATION_TIMEOUT,
+            False,
+        ),
+        (
+            TransportEnvelope.failure("connection_failed", "PC unreachable"),
+            OperationFailureCategory.PC_UNREACHABLE,
+            False,
+        ),
+        (_service_error(), OperationFailureCategory.PROVIDER_FAILED, False),
         (
             _success({"received_audio": {"size_bytes": 4}}),
-            OutcomeKind.CONTRACT_REJECTION,
+            OperationFailureCategory.INVALID_CONTRACT,
+            True,
         ),
     ],
 )
 def test_failed_responses_return_to_idle_without_a_pending_operation(
     tmp_path: Path,
     envelope: TransportEnvelope,
-    kind: OutcomeKind,
+    category: OperationFailureCategory,
+    validates: bool,
 ) -> None:
     validator = CountingValidator()
-    flow = _flow(EnvelopeClient(envelope), validator)
+    executor = ScriptedExecutor()
+    flow = _flow(EnvelopeClient(envelope), validator, executor=executor)
     try:
         _finish(flow, _wav(tmp_path / "take.wav"))
 
         status = flow.get_status()
         assert status.phase is OperationPhase.IDLE
         assert status.pending_operation is None
-        assert status.operator_message == _OPERATOR_MESSAGES[kind]
+        assert status.failure is not None
+        assert status.failure.category is category
+        assert status.operator_message == status.failure.message
+        assert executor.calls == 0
         assert flow.try_begin_recording() is True
-        if kind is OutcomeKind.CONTRACT_REJECTION:
-            assert validator.calls == 1
-        else:
-            assert validator.calls == 0
+        assert validator.calls == (1 if validates else 0)
     finally:
         flow.close()
 
@@ -287,7 +298,11 @@ def test_an_unexpected_start_error_does_not_leave_the_cycle_recording(
             controller.wait_until_caught_up()
 
         assert flow.get_status().phase is OperationPhase.IDLE
-        assert flow.get_status().operator_message == CAPTURE_FAILED
+        assert flow.get_status().failure is not None
+        assert (
+            flow.get_status().failure.category
+            is OperationFailureCategory.CAPTURE_FAILED
+        )
         assert isinstance(errors[0], AudioStreamError)
         assert "portaudio exploded" in caplog.text
         assert controller.state is PushToTalkState.IDLE
@@ -310,7 +325,9 @@ def test_a_failed_capture_returns_to_idle(tmp_path: Path) -> None:
 
         status = flow.get_status()
         assert status.phase is OperationPhase.IDLE
-        assert status.operator_message == CAPTURE_FAILED
+        assert status.failure is not None
+        assert status.failure.category is OperationFailureCategory.CAPTURE_FAILED
+        assert status.operator_message == status.failure.message
         assert status.pending_operation is None
         assert flow.try_begin_recording() is True
     finally:
@@ -326,7 +343,9 @@ def test_an_unexpected_send_error_does_not_stick_in_processing(
 
         status = flow.get_status()
         assert status.phase is OperationPhase.IDLE
-        assert status.operator_message == UNEXPECTED
+        assert status.failure is not None
+        assert status.failure.category is OperationFailureCategory.UNEXPECTED
+        assert status.operator_message == status.failure.message
         assert status.pending_operation is None
         assert flow.try_begin_recording() is True
     finally:
@@ -572,4 +591,238 @@ def test_push_to_talk_ignores_a_press_while_an_operation_is_pending(
         assert flow.query_port.get_current() is not None
     finally:
         controller.close()
+        flow.close()
+
+
+_SECRET = "Bearer secret-key"
+
+
+def _unknown_product() -> dict[str, object]:
+    return {
+        "contract_version": "1",
+        "operations": [
+            {
+                "operation": "add_stock",
+                "product": {"name": "Producto inexistente"},
+                "quantity": 1,
+                "unit": "unit",
+            }
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ("envelope", "category"),
+    [
+        (
+            _service_error("empty_transcription", _SECRET),
+            OperationFailureCategory.TRANSCRIPTION_EMPTY,
+        ),
+        (
+            _service_error("transcription_failure", _SECRET),
+            OperationFailureCategory.TRANSCRIPTION_FAILED,
+        ),
+        (
+            _service_error("transcription_timeout", _SECRET),
+            OperationFailureCategory.TRANSCRIPTION_TIMEOUT,
+        ),
+        (
+            _service_error("provider_unavailable", "timeout connection_failed"),
+            OperationFailureCategory.PROVIDER_UNAVAILABLE,
+        ),
+        (
+            _service_error("provider_timeout", _SECRET),
+            OperationFailureCategory.PROVIDER_TIMEOUT,
+        ),
+        (
+            _service_error("provider_failure", _SECRET),
+            OperationFailureCategory.PROVIDER_FAILED,
+        ),
+        (
+            TransportEnvelope.failure("invalid_envelope", _SECRET),
+            OperationFailureCategory.INVALID_RESPONSE,
+        ),
+        (
+            _success(_unknown_product()),
+            OperationFailureCategory.UNKNOWN_PRODUCT,
+        ),
+        (
+            _success(
+                {
+                    "contract_version": "1",
+                    "operations": [
+                        {
+                            "operation": "add_stock",
+                            "product": {"name": "Coca Cola Zero 2L"},
+                            "quantity": 1,
+                            "unit": "gallon",
+                        }
+                    ],
+                }
+            ),
+            OperationFailureCategory.SEMANTIC_REJECTION,
+        ),
+    ],
+)
+def test_pipeline_failures_stay_idle_and_do_not_touch_inventory(
+    tmp_path: Path,
+    envelope: TransportEnvelope,
+    category: OperationFailureCategory,
+) -> None:
+    executor = ScriptedExecutor()
+    flow = _flow(EnvelopeClient(envelope), executor=executor)
+    try:
+        _finish(flow, _wav(tmp_path / "take.wav"))
+
+        status = flow.get_status()
+        assert status.phase is OperationPhase.IDLE
+        assert status.pending_operation is None
+        assert status.failure is not None
+        assert status.failure.category is category
+        assert status.operator_message == status.failure.message
+        assert _SECRET not in (status.operator_message or "")
+        assert "gallon" not in (status.operator_message or "")
+        assert executor.calls == 0
+        assert executor.stored is None
+        assert flow.try_begin_recording() is True
+        assert flow.get_status().failure is None
+    finally:
+        flow.close()
+
+
+@pytest.mark.parametrize(
+    ("envelope", "category", "message"),
+    [
+        (
+            _service_error("provider_not_configured", _SECRET),
+            OperationFailureCategory.PROVIDER_NOT_CONFIGURED,
+            "La interpretación no está configurada. "
+            "Presioná el botón para intentar de nuevo.",
+        ),
+        (
+            TransportEnvelope.failure(ClientErrorCode.AUDIO_READ_FAILURE, _SECRET),
+            OperationFailureCategory.AUDIO_READ_FAILED,
+            "No se pudo leer la grabación. Presioná el botón para intentar de nuevo.",
+        ),
+    ],
+)
+def test_unconfigured_provider_and_unreadable_audio_stay_idle(
+    tmp_path: Path,
+    envelope: TransportEnvelope,
+    category: OperationFailureCategory,
+    message: str,
+) -> None:
+    executor = ScriptedExecutor()
+    flow = _flow(EnvelopeClient(envelope), executor=executor)
+    try:
+        _finish(flow, _wav(tmp_path / "take.wav"))
+
+        status = flow.get_status()
+        assert status.phase is OperationPhase.IDLE
+        assert status.pending_operation is None
+        assert status.failure is not None
+        assert status.failure.category is category
+        assert status.failure.category is not OperationFailureCategory.PROVIDER_FAILED
+        assert status.failure.category is not OperationFailureCategory.UNEXPECTED
+        assert status.failure.category is not OperationFailureCategory.INVALID_RESPONSE
+        assert status.operator_message == message
+        assert _SECRET not in message
+        assert executor.calls == 0
+    finally:
+        flow.close()
+
+
+def test_a_new_success_clears_the_previous_failure(tmp_path: Path) -> None:
+    executor = ScriptedExecutor()
+    flow = _flow(
+        EnvelopeClient(
+            TransportEnvelope.failure("timeout", _SECRET),
+            _success(),
+        ),
+        executor=executor,
+    )
+    try:
+        _finish(flow, _wav(tmp_path / "failed.wav"))
+        failed = flow.get_status()
+        assert failed.failure is not None
+        assert failed.failure.category is OperationFailureCategory.COMMUNICATION_TIMEOUT
+        assert executor.calls == 0
+
+        _finish(flow, _wav(tmp_path / "again.wav"))
+
+        status = flow.get_status()
+        assert status.phase is OperationPhase.WAIT_CONFIRMATION
+        assert status.failure is None
+        assert status.operator_message is None
+        assert status.pending_operation is not None
+        assert executor.calls == 0
+        flow.resolution_port.confirm(status.pending_operation.operation_id)
+        assert executor.calls == 1
+    finally:
+        flow.close()
+
+
+def test_a_late_result_does_not_change_a_later_cycle(tmp_path: Path) -> None:
+    client = EnvelopeClient(
+        TransportEnvelope.failure("timeout", "first"),
+        _success(),
+    )
+    executor = ScriptedExecutor()
+    flow = _flow(client, executor=executor)
+    try:
+        _finish(flow, _wav(tmp_path / "first.wav"))
+        assert (
+            flow.get_status().failure is not None
+            and flow.get_status().failure.category
+            is OperationFailureCategory.COMMUNICATION_TIMEOUT
+        )
+
+        client.started.clear()
+        client.block = True
+        assert flow.try_begin_recording() is True
+        flow.on_capture_completed(_wav(tmp_path / "second.wav"))
+        assert client.started.wait(2)
+        flow._on_sent(
+            _wav(tmp_path / "stale.wav"),
+            TransportEnvelope.failure("connection_failed", _SECRET),
+            attempt=1,
+        )
+        while_waiting = flow.get_status()
+        assert while_waiting.phase is OperationPhase.PROCESSING
+        assert while_waiting.failure is None
+        assert while_waiting.pending_operation is None
+
+        client.release.set()
+        flow.wait_until_settled()
+        current = flow.query_port.get_current()
+        assert current is not None
+        assert flow.get_status().phase is OperationPhase.WAIT_CONFIRMATION
+        assert flow.get_status().failure is None
+
+        flow._on_sent(
+            _wav(tmp_path / "later.wav"),
+            _service_error("provider_timeout", _SECRET),
+            attempt=1,
+        )
+        assert flow.query_port.get_current() == current
+        assert flow.get_status().phase is OperationPhase.WAIT_CONFIRMATION
+        assert flow.get_status().failure is None
+        assert executor.calls == 0
+    finally:
+        client.release.set()
+        flow.close()
+
+
+def test_a_capture_error_does_not_clear_a_pending_operation(tmp_path: Path) -> None:
+    flow = _flow(EnvelopeClient(_success()))
+    try:
+        _finish(flow, _wav(tmp_path / "take.wav"))
+        current = flow.query_port.get_current()
+
+        flow.on_capture_error(AudioStreamError("microphone unavailable"))
+
+        assert flow.query_port.get_current() == current
+        assert flow.get_status().phase is OperationPhase.WAIT_CONFIRMATION
+        assert flow.get_status().failure is None
+    finally:
         flow.close()

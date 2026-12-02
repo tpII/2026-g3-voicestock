@@ -14,7 +14,7 @@ def test_client_settings_default_to_the_local_development_server(
     settings = ClientSettings.from_environment()
 
     assert settings == ClientSettings(
-        base_url="http://127.0.0.1:8000", timeout_seconds=10.0
+        base_url="http://127.0.0.1:8000", timeout_seconds=60.0
     )
 
 

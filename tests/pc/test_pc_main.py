@@ -11,6 +11,7 @@ import pytest
 from pc.communication import ReceivedAudio
 from pc.interpretation import (
     ProviderError,
+    ProviderFailureKind,
     ProviderRegistry,
     ServiceResult,
     StubProvider,
@@ -27,8 +28,11 @@ def anyio_backend() -> str:
 
 
 class FailingProvider:
+    def __init__(self, kind: ProviderFailureKind = ProviderFailureKind.FAILED) -> None:
+        self._kind = kind
+
     def interpret(self, text: str) -> Any:
-        raise ProviderError("model timed out")
+        raise ProviderError("model timed out", kind=self._kind)
 
 
 async def _post(
@@ -48,6 +52,10 @@ def registry() -> ProviderRegistry:
     registry = ProviderRegistry()
     registry.register("stub", StubProvider)
     registry.register("failing", FailingProvider)
+    registry.register("timeout", lambda: FailingProvider(ProviderFailureKind.TIMEOUT))
+    registry.register(
+        "unavailable", lambda: FailingProvider(ProviderFailureKind.UNAVAILABLE)
+    )
     return registry
 
 
@@ -73,6 +81,8 @@ async def test_stub_success_travels_inside_the_envelope() -> None:
     [
         (None, "provider_not_configured"),
         ("gpt", "provider_not_configured"),
+        ("timeout", "provider_timeout"),
+        ("unavailable", "provider_unavailable"),
         ("failing", "provider_failure"),
     ],
 )

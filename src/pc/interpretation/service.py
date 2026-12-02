@@ -1,7 +1,17 @@
 """Provider-independent entry point for interpreting recognized text."""
 
-from pc.interpretation.providers import ProviderError, ProviderRegistry
+from pc.interpretation.providers import (
+    ProviderError,
+    ProviderFailureKind,
+    ProviderRegistry,
+)
 from pc.interpretation.results import ServiceErrorCode, ServiceResult
+
+_PROVIDER_CODES = {
+    ProviderFailureKind.TIMEOUT: ServiceErrorCode.PROVIDER_TIMEOUT,
+    ProviderFailureKind.UNAVAILABLE: ServiceErrorCode.PROVIDER_UNAVAILABLE,
+    ProviderFailureKind.FAILED: ServiceErrorCode.PROVIDER_FAILURE,
+}
 
 
 class InterpretationService:
@@ -27,8 +37,10 @@ class InterpretationService:
         try:
             payload = self._provider.interpret(text)
         except ProviderError as error:
+            kind = getattr(error, "kind", ProviderFailureKind.FAILED)
             return ServiceResult.failure(
-                ServiceErrorCode.PROVIDER_FAILURE, str(error) or None
+                _PROVIDER_CODES.get(kind, ServiceErrorCode.PROVIDER_FAILURE),
+                str(error) or None,
             )
         except Exception:
             # Unknown provider bugs must still reach the caller as a typed

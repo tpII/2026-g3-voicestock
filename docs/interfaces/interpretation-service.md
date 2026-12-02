@@ -135,11 +135,17 @@ program flow.
 |---|---|
 | `invalid_input` | The text is not a non-blank string. The provider is not called. |
 | `provider_not_configured` | No provider is selected, or the selected name is not registered. |
-| `provider_failure` | The provider raised `ProviderError` or any unexpected exception. |
+| `provider_timeout` | The provider reported `ProviderFailureKind.TIMEOUT`. The message is not inspected. |
+| `provider_unavailable` | The provider reported `ProviderFailureKind.UNAVAILABLE`. The message is not inspected. |
+| `provider_failure` | Any other `ProviderError`, or an unexpected exception. |
 
 Unexpected exceptions are reported as `provider_failure` with a generic detail,
-so internal error messages are not sent to the Raspberry Pi. Finer categories,
-such as timeouts of a real model, will be added when such a provider exists.
+so internal error messages are not sent to the Raspberry Pi. The Groq chat
+call classifies its own HTTP outcome: a client timeout is `provider_timeout`;
+a transport error or HTTP 429, 502, 503 or 504 is `provider_unavailable`;
+other HTTP and response failures stay `provider_failure`. That timeout is the
+httpx limit for each phase, not an absolute deadline for the whole model call.
+These errors carry no contract and do not modify inventory.
 
 ## Provider contract
 
@@ -201,9 +207,10 @@ credentials and timeouts, and the conversion of the model answer into an
   belongs to the contract mapper.
 - The provider does not assign product identity and does not modify inventory
   or persistence.
-- When the model produces no usable interpretation, the provider raises
-  `ProviderError` and the caller receives `provider_failure`. A provider must
-  never complete missing fields to return a success.
+- When the model cannot be used, the provider raises `ProviderError` with a
+  `kind`. The service maps that kind to `provider_timeout`,
+  `provider_unavailable` or `provider_failure` and does not read the message.
+  A provider must never complete missing fields to return a success.
 
 ### OperationContractValidation
 
@@ -228,10 +235,12 @@ The service only reports failures; it does not recover from them.
   fallback to another provider and no state kept between calls.
 - `detail` is diagnostic. Callers branch on `code`.
 - On the Raspberry Pi, a transport error, a typed service error or a
-  `ValidationRejection` ends the attempt without creating a pending operation.
-  `PendingOperationFlow` returns to `IDLE` and shows a fixed operator message.
-  Retries and recovery beyond that message are not implemented. See
+  `ValidationRejection` ends the attempt without creating a pending operation
+  and without changing stock. `PendingOperationFlow` returns to `IDLE` and
+  keeps the last failure in memory. The Pi category and the fixed operator
+  message are
   [the operation workflow](../architecture/pending-operation-flow.md#errors).
+  The service itself does not retry and does not choose that message.
 
 ## Automated verification
 

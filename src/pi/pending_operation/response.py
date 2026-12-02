@@ -27,12 +27,17 @@ class OutcomeKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class InterpretationOutcome:
-    """Classified PC response. Only an accepted outcome carries an operation."""
+    """Classified PC response. Only an accepted outcome carries an operation.
+
+    ``code`` is the structured transport code, service-result code or
+    rejection reason. ``detail`` is diagnostic and is not a category.
+    """
 
     kind: OutcomeKind
     detail: str
     recognized_text: str = ""
     validated_operation: ValidatedOperation | None = None
+    code: str | None = None
 
     def __post_init__(self) -> None:
         if self.kind is OutcomeKind.ACCEPTED:
@@ -52,9 +57,11 @@ class PcResponseInterpreter:
     def interpret(self, envelope: TransportEnvelope) -> InterpretationOutcome:
         """Classify ``envelope``. Failures are not passed to the validator."""
         if envelope.status == "error":
+            code, detail = _transport_error(envelope)
             return InterpretationOutcome(
                 OutcomeKind.TRANSPORT_ERROR,
-                _transport_detail(envelope),
+                detail,
+                code=code,
             )
 
         service = envelope.payload
@@ -63,7 +70,8 @@ class PcResponseInterpreter:
 
         status = service.get("status")
         if status == "error":
-            return _service(_service_error_detail(service.get("error")))
+            code, detail = _service_error(service.get("error"))
+            return InterpretationOutcome(OutcomeKind.SERVICE_ERROR, detail, code=code)
         if status != "success" or service.get("error") is not None:
             return _service("service result is incomplete")
         if service.get("payload") is None:
@@ -75,6 +83,7 @@ class PcResponseInterpreter:
             return InterpretationOutcome(
                 OutcomeKind.CONTRACT_REJECTION,
                 f"{validated.reason}: {validated.detail}",
+                code=validated.reason.value,
             )
         return InterpretationOutcome(
             OutcomeKind.ACCEPTED,
@@ -88,23 +97,25 @@ def _service(detail: str) -> InterpretationOutcome:
     return InterpretationOutcome(OutcomeKind.SERVICE_ERROR, detail)
 
 
-def _transport_detail(envelope: TransportEnvelope) -> str:
+def _transport_error(envelope: TransportEnvelope) -> tuple[str | None, str]:
     error = envelope.error
-    if error is None:
-        return "transport error"
+    if error is None or not isinstance(error.code, str) or not error.code:
+        return None, "transport error"
     if error.detail:
-        return f"{error.code}: {error.detail}"
-    return error.code
+        return error.code, f"{error.code}: {error.detail}"
+    return error.code, error.code
 
 
-def _service_error_detail(error: object) -> str:
+def _service_error(error: object) -> tuple[str | None, str]:
     if not isinstance(error, dict):
-        return "service error is missing"
-    code = error.get("code") or "service_error"
+        return None, "service error is missing"
+    code = error.get("code")
+    stable = code if isinstance(code, str) and code else None
+    label = stable or "service_error"
     detail = error.get("detail")
     if isinstance(detail, str) and detail:
-        return f"{code}: {detail}"
-    return str(code)
+        return stable, f"{label}: {detail}"
+    return stable, label
 
 
 def _without_recognized_text(payload: object) -> tuple[object, str]:

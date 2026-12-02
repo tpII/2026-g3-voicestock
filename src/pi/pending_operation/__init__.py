@@ -11,6 +11,7 @@ from pi.pending_operation.executor import (
     OperationExecutor,
     ProvisionalOperationExecutor,
 )
+from pi.pending_operation.failure import OperationFailure, OperationFailureCategory
 from pi.pending_operation.flow import PendingOperationFlow
 from pi.pending_operation.gateway import PendingOperationGateway
 from pi.pending_operation.manual import ManualOperationResult
@@ -39,6 +40,8 @@ __all__ = [
     "OperationCycleQueryPort",
     "OperationCycleStatus",
     "OperationExecutor",
+    "OperationFailure",
+    "OperationFailureCategory",
     "OperationPhase",
     "ManualOperationResult",
     "PendingOperation",

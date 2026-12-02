@@ -116,7 +116,7 @@ firewall. How to prepare the link is the
 
    ```bash
    export VOICESTOCK_PC_URL=http://<pc-ip>:8123
-   export VOICESTOCK_PC_TIMEOUT=10
+   export VOICESTOCK_PC_TIMEOUT=60
    voicestock-pi-client "agregá dos paquetes de arroz"
    ```
 
@@ -244,12 +244,13 @@ What the client does and does not do:
 | `VOICESTOCK_PC_HOST` | PC | `127.0.0.1` | Interface the server listens on; `0.0.0.0` for the network. |
 | `VOICESTOCK_PC_PORT` | PC | `8000` | TCP port of the server. |
 | `VOICESTOCK_PC_URL` | Raspberry Pi | `http://127.0.0.1:8000` | Base URL of the PC server; `http` or `https` with a host. |
-| `VOICESTOCK_PC_TIMEOUT` | Raspberry Pi | `10` | Seconds; finite and positive. |
+| `VOICESTOCK_PC_TIMEOUT` | Raspberry Pi | `60` | Seconds for each HTTP phase; finite and positive. Not a total duration. |
 
 The timeout applies separately to each phase of the request: connecting,
-sending and waiting for the response. A server that is down or silent
-therefore produces an error for the caller instead of blocking indefinitely.
-The default leaves room for a slow interpretation provider.
+sending and waiting for the response. It is not an absolute wall-clock
+budget for catalog synchronization plus transcription plus the model.
+A server that is down or silent still produces `timeout` for the caller
+instead of blocking indefinitely. The client does not retry.
 
 ## Communication error catalogue
 

@@ -347,6 +347,11 @@ body {
   text-align: center;
 }
 
+.reconciliation-dismiss:not([hidden]) {
+  display: block;
+  margin: -8px auto 16px;
+}
+
 .empty-icon {
   width: 48px;
   height: 48px;

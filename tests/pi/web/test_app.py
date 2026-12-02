@@ -66,6 +66,8 @@ async def test_root_serves_the_operator_page(client: httpx.AsyncClient) -> None:
     assert 'id="activity-state"' in body
     assert 'id="pipeline-failure"' in body
     assert 'id="reconciliation-notice"' in body
+    assert 'id="dismiss-reconciliation"' in body
+    assert "Dejar de seguir" in body
     assert 'id="confirm-button"' in body
     assert 'id="cancel-button"' in body
     assert "Operación pendiente" in body
@@ -99,7 +101,8 @@ async def test_static_assets_are_served_from_the_application(
     assert "No se pudo determinar el resultado" in page_script
     assert "Consultando el resultado guardado" in page_script
     assert "reintentar la confirmación de esta misma operación" in page_script
-    assert "voicestock.uncertainOperationId" in page_script
+    assert "reintentar la cancelación de esta misma operación" in page_script
+    assert "voicestock.uncertainOperation" in page_script
     assert "pipelineFailure" in page_script
     assert "La operación sigue pendiente" in page_script
     assert "ya corresponde a otra operación" in page_script

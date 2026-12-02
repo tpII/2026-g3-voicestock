@@ -595,8 +595,10 @@ function reconciliationMessage() {
   }
   if (state.reconciliation === "absent") {
     return (
-      `El resultado de ${state.outcomeUnknownId} todavía no está registrado. ` +
-      "No se confirmó ni se canceló."
+      `No se encontró un resultado registrado para ${state.outcomeUnknownId}. ` +
+      "El resultado sigue siendo incierto y se continuará consultando " +
+      "con ese mismo identificador. Dejar de seguir solo descarta el " +
+      "seguimiento local: no modifica el stock ni resuelve la operación."
     );
   }
   return UNKNOWN_RESULT_MESSAGE;

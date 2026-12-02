@@ -536,7 +536,16 @@ test("a 404 without a pending operation keeps a queryable notice", async () => {
   assert.equal(page.elements("empty-state").hidden, false);
   assert.equal(notice.hidden, false);
   assert.equal(notice.dataset.state, "absent");
-  assert.match(notice.textContent, /op-1/);
+  assert.match(notice.textContent, /No se encontró un resultado registrado para op-1/);
+  assert.match(notice.textContent, /sigue siendo incierto/);
+  assert.match(notice.textContent, /se continuará consultando/);
+  assert.match(notice.textContent, /ese mismo identificador/);
+  assert.match(
+    notice.textContent,
+    /Dejar de seguir solo descarta el seguimiento local/,
+  );
+  assert.match(notice.textContent, /no modifica el stock ni resuelve la operación/);
+  assert.equal(notice.textContent.includes("No se confirmó ni se canceló"), false);
   assert.equal(notice.textContent.includes("Operación confirmada"), false);
   assert.equal(notice.textContent.includes("Operación cancelada"), false);
   assert.equal(page.elements("confirm-button").disabled, true);

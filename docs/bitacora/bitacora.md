@@ -1733,3 +1733,21 @@ informó 949 pruebas pasadas y una falla ya conocida, ajena a esta feature:
 (`timeout` en lugar de `connection_failed` contra un puerto recién cerrado).
 Esa corrida no es una ejecución de CI publicada. No hay prueba de esta
 feature en la Raspberry Pi ni sobre la base operativa de la placa.
+
+### Decisión del STT en la PC (ADR-0018)
+
+La devolución del Informe de Avance 2 señaló que ningún ADR registraba el
+traslado de la transcripción a la PC y que ADR-0005 seguía «Proposed». Se
+escribió ADR-0018, aceptado, con las mediciones que lo sostienen: en la
+Raspberry Pi 3, Whisper Tiny tardó 21,7 s de media por audio, Base 47,2 s y
+Small Q5_1 161 s, todos por encima del máximo de 10 s de RNF01; en Groq,
+`whisper-large-v3-turbo` tardó 0,98 s de media con 10/10 JSON exactos.
+ADR-0005 pasó a «Superseded». No cambia código.
+
+En la misma fecha se armó el borrador del Informe Final en el Drive del
+grupo. Con el catálogo de 91 productos, las instrucciones que la PC envía a
+`openai/gpt-oss-20b` ocupan unos 3600 tokens; con el límite gratuito de 8000
+tokens por minuto y 200 000 por día de Groq, sin caché, alcanzan para unos
+dos comandos por minuto y unos 50 por día. Groq no cuenta los tokens leídos
+de su caché de prefijos, así que el consumo real queda por medir en la
+campaña de latencia.

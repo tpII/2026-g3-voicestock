@@ -42,6 +42,8 @@ const emptyState = document.querySelector("#empty-state");
 const idleHeadline = document.querySelector("#operation-title");
 const idleDetail = document.querySelector("#idle-detail");
 const operatorMessage = document.querySelector("#operator-message");
+const pipelineFailure = document.querySelector("#pipeline-failure");
+const reconciliationNotice = document.querySelector("#reconciliation-notice");
 const activityState = document.querySelector("#activity-state");
 const activityHeadline = document.querySelector("#activity-headline");
 const activityDetail = document.querySelector("#activity-detail");
@@ -60,6 +62,13 @@ const feedback = document.querySelector("#feedback");
 
 const UNKNOWN_RESULT_MESSAGE =
   "No se pudo determinar el resultado. No confirmes de nuevo hasta consultar el estado.";
+const QUERY_IN_PROGRESS_MESSAGE =
+  "Consultando el resultado guardado de esta operación.";
+const RETRY_SAME_OPERATION_MESSAGE =
+  "El resultado todavía no está registrado. Podés reintentar la confirmación de esta misma operación.";
+const EARLIER_RESULT_UNKNOWN_MESSAGE =
+  "El resultado de una operación anterior sigue sin conocerse.";
+const UNCERTAIN_OPERATION_KEY = "voicestock.uncertainOperationId";
 
 const state = {
   operation: null,
@@ -68,6 +77,8 @@ const state = {
   resolving: false,
   failureOperationId: null,
   outcomeUnknownId: null,
+  reconciliation: null,
+  resultMissing: false,
   conflictOperationId: null,
   terminalNotice: "",
   settledOperationId: null,
@@ -467,25 +478,105 @@ function rejectionText(reason) {
 }
 
 function showFailure(operationId) {
-  state.outcomeUnknownId = null;
+  forgetUncertainOperation();
   state.failureOperationId = operationId;
   operationNotice.hidden = false;
   operationNotice.textContent =
     "No se pudo confirmar la operación.\n\nLa operación sigue pendiente.\nPodés intentar nuevamente.";
 }
 
+function rememberUncertainOperation(operationId) {
+  state.outcomeUnknownId = operationId;
+  try {
+    sessionStorage.setItem(UNCERTAIN_OPERATION_KEY, operationId);
+  } catch {
+    // The id stays in memory when the browser refuses session storage.
+  }
+}
+
+function forgetUncertainOperation() {
+  state.outcomeUnknownId = null;
+  state.reconciliation = null;
+  state.resultMissing = false;
+  reconciliationNotice.hidden = true;
+  reconciliationNotice.textContent = "";
+  reconciliationNotice.removeAttribute("data-state");
+  try {
+    sessionStorage.removeItem(UNCERTAIN_OPERATION_KEY);
+  } catch {
+    // Nothing else was stored for this operation.
+  }
+}
+
+function restoreUncertainOperation() {
+  try {
+    const stored = sessionStorage.getItem(UNCERTAIN_OPERATION_KEY);
+    if (typeof stored === "string" && stored.trim()) {
+      state.outcomeUnknownId = stored.trim();
+      state.reconciliation = "unknown";
+    }
+  } catch {
+    // A reload without storage starts from the public cycle status.
+  }
+}
+
+function reconciliationMessage() {
+  if (!state.outcomeUnknownId || !state.reconciliation) {
+    return "";
+  }
+  const pendingId = state.operation && state.operation.operation_id;
+  if (pendingId && pendingId !== state.outcomeUnknownId) {
+    return EARLIER_RESULT_UNKNOWN_MESSAGE;
+  }
+  if (state.reconciliation === "querying") {
+    return QUERY_IN_PROGRESS_MESSAGE;
+  }
+  if (state.reconciliation === "retry") {
+    return RETRY_SAME_OPERATION_MESSAGE;
+  }
+  return UNKNOWN_RESULT_MESSAGE;
+}
+
+function syncReconciliationNotice() {
+  const message = reconciliationMessage();
+  reconciliationNotice.hidden = message === "";
+  reconciliationNotice.textContent = message;
+  if (message) {
+    reconciliationNotice.dataset.state = state.reconciliation;
+  } else {
+    reconciliationNotice.removeAttribute("data-state");
+  }
+  const samePending = Boolean(
+    state.operation &&
+    state.outcomeUnknownId &&
+    state.operation.operation_id === state.outcomeUnknownId &&
+    !pendingCard.hidden,
+  );
+  if (!samePending) {
+    return;
+  }
+  cancelButton.disabled = true;
+  cancelButton.textContent = "Cancelar";
+  if (state.reconciliation === "retry") {
+    confirmButton.disabled = false;
+    confirmButton.textContent = "Reintentar confirmación";
+    return;
+  }
+  confirmButton.disabled = true;
+  confirmButton.textContent = "Confirmar";
+}
+
 function blockForUnknown(operationId) {
   clearFailure();
-  state.outcomeUnknownId = operationId;
-  operationNotice.hidden = false;
-  operationNotice.textContent = UNKNOWN_RESULT_MESSAGE;
-  cancelButton.disabled = true;
-  confirmButton.disabled = true;
+  rememberUncertainOperation(operationId);
+  state.resultMissing = false;
+  state.reconciliation = "unknown";
+  syncReconciliationNotice();
 }
 
 function settleOperation(operationId, message) {
   state.settledOperationId = operationId;
-  state.outcomeUnknownId = null;
+  forgetUncertainOperation();
   clearFailure();
   if (message) {
     state.terminalNotice = message;
@@ -520,28 +611,71 @@ function renderLoading() {
   renderedSignature = "";
   hidePanels();
   pendingCard.hidden = true;
+  showPipelineFailure(null);
+  reconciliationNotice.hidden = true;
   loadingMessage.hidden = false;
   setConnection("connecting", "Conectando");
+}
+
+function pipelineFailureOf(status) {
+  const failure = status && status.failure;
+  if (!failure || typeof failure.message !== "string" || failure.message === "") {
+    return null;
+  }
+  return {
+    category: typeof failure.category === "string" ? failure.category : "",
+    message: failure.message,
+  };
+}
+
+function showPipelineFailure(failure) {
+  if (!failure) {
+    pipelineFailure.hidden = true;
+    pipelineFailure.textContent = "";
+    pipelineFailure.removeAttribute("data-category");
+    return;
+  }
+  pipelineFailure.hidden = false;
+  pipelineFailure.dataset.category = failure.category;
+  pipelineFailure.textContent = failure.message;
+}
+
+function hidePendingDetails() {
+  confirmationMessage.textContent = "";
+  fieldProduct.textContent = "";
+  fieldOperation.textContent = "";
+  fieldQuantity.textContent = "";
+  fieldUnit.textContent = "";
+  recognizedText.textContent = "";
+  recognizedSection.hidden = true;
 }
 
 function renderIdle(status) {
   hidePanels();
   pendingCard.hidden = true;
+  hidePendingDetails();
   clearFailure();
   emptyState.hidden = false;
   idleHeadline.textContent = status.headline || "";
   idleDetail.textContent = status.detail || "";
   idleDetail.hidden = !status.detail;
-  const notice = status.operator_message || state.terminalNotice;
-  if (notice) {
+  const failure = pipelineFailureOf(status);
+  showPipelineFailure(failure);
+  const legacyNotice = failure ? "" : status.operator_message || state.terminalNotice;
+  if (legacyNotice) {
     operatorMessage.hidden = false;
-    operatorMessage.textContent = notice;
+    operatorMessage.textContent = legacyNotice;
   } else {
     operatorMessage.hidden = true;
     operatorMessage.textContent = "";
   }
+  confirmButton.disabled = true;
+  cancelButton.disabled = true;
+  confirmButton.textContent = "Confirmar";
+  cancelButton.textContent = "Cancelar";
   state.operation = null;
   state.snapshot = null;
+  syncReconciliationNotice();
   updateOperationControls();
   setConnection("ready", "Listo");
   state.pollDelayMs = POLL_INTERVAL_MS;
@@ -550,15 +684,20 @@ function renderIdle(status) {
 function renderActivity(status) {
   hidePanels();
   pendingCard.hidden = true;
+  hidePendingDetails();
   clearFailure();
+  showPipelineFailure(null);
   state.terminalNotice = "";
   state.settledOperationId = null;
+  confirmButton.disabled = true;
+  cancelButton.disabled = true;
   activityState.hidden = false;
   activityHeadline.textContent = status.headline || "";
   activityDetail.textContent = status.detail || "";
   activityDetail.hidden = !status.detail;
   state.operation = null;
   state.snapshot = null;
+  syncReconciliationNotice();
   updateOperationControls();
   setConnection("ready", "Listo");
   state.pollDelayMs = POLL_INTERVAL_MS;
@@ -569,6 +708,8 @@ function renderNotReady() {
   hidePanels();
   pendingCard.hidden = true;
   clearFailure();
+  showPipelineFailure(null);
+  reconciliationNotice.hidden = true;
   systemMessage.hidden = false;
   systemMessage.textContent =
     "VoiceStock todavía no está disponible.\nReintentando conexión...";
@@ -584,6 +725,8 @@ function renderDisconnected() {
   hidePanels();
   pendingCard.hidden = true;
   clearFailure();
+  showPipelineFailure(null);
+  reconciliationNotice.hidden = true;
   systemMessage.hidden = false;
   systemMessage.textContent = "No se pudo conectar. Reintentando...";
   state.operation = null;
@@ -637,10 +780,11 @@ function renderPending(operation) {
   hidePanels();
   pendingCard.hidden = false;
   updatePendingNavigation();
-  pendingOperationMessage.hidden = false;
+  pendingOperationMessage.hidden = unknownStillApplies;
+  showPipelineFailure(null);
   if (unknownStillApplies) {
-    operationNotice.hidden = false;
-    operationNotice.textContent = UNKNOWN_RESULT_MESSAGE;
+    operationNotice.hidden = true;
+    operationNotice.textContent = "";
   } else if (conflictStillApplies) {
     operationNotice.hidden = false;
     operationNotice.textContent =
@@ -661,10 +805,10 @@ function renderPending(operation) {
   state.snapshot = operation;
   updateOperationControls();
   if (unknownStillApplies) {
-    cancelButton.disabled = true;
-    confirmButton.disabled = true;
+    syncReconciliationNotice();
   } else if (!state.resolving) {
     setIdleButtons();
+    syncReconciliationNotice();
   }
   setConnection("ready", "Listo");
   state.pollDelayMs = POLL_INTERVAL_MS;
@@ -744,8 +888,10 @@ function cycleSignature(status) {
     detail: status.detail,
     operator_message: status.operator_message || "",
     pending: status.pending_operation || null,
+    pipelineFailure: status.failure || null,
     failure: state.failureOperationId,
     unknown: state.outcomeUnknownId,
+    reconciliation: state.reconciliation,
     conflict: state.conflictOperationId,
     settled: state.settledOperationId,
     notice: state.terminalNotice,
@@ -774,8 +920,12 @@ function renderStatus(status) {
   if (state.failureOperationId !== null && state.failureOperationId !== pendingId) {
     clearFailure();
   }
-  if (state.outcomeUnknownId !== null && state.outcomeUnknownId !== pendingId) {
-    state.outcomeUnknownId = null;
+  if (
+    state.outcomeUnknownId &&
+    state.resultMissing &&
+    state.outcomeUnknownId !== pendingId
+  ) {
+    forgetUncertainOperation();
   }
   if (state.conflictOperationId && state.conflictOperationId !== pendingId) {
     if (!pendingId) {
@@ -843,21 +993,41 @@ function applyStoredResult(body) {
 }
 
 async function recoverLostResponse(operationId, action) {
+  if (action !== "confirm") {
+    try {
+      const found = await readOperationResult(operationId);
+      if (found) {
+        applyStoredResult(found);
+        return;
+      }
+    } catch {
+      blockForUnknown(operationId);
+      return;
+    }
+    showFeedback("No se pudo cancelar la operación. Podés intentar nuevamente.");
+    return;
+  }
+  rememberUncertainOperation(operationId);
+  state.resultMissing = false;
+  state.reconciliation = "querying";
+  syncReconciliationNotice();
   try {
     const found = await readOperationResult(operationId);
+    if (state.outcomeUnknownId !== operationId) {
+      return;
+    }
     if (found) {
       applyStoredResult(found);
       return;
     }
+    state.resultMissing = true;
+    state.reconciliation = "retry";
   } catch {
-    blockForUnknown(operationId);
-    return;
+    if (state.outcomeUnknownId === operationId) {
+      state.resultMissing = false;
+      state.reconciliation = "unknown";
+    }
   }
-  if (action === "confirm") {
-    showFailure(operationId);
-    return;
-  }
-  showFeedback("No se pudo cancelar la operación. Podés intentar nuevamente.");
 }
 
 async function reconcileUnknownResult() {
@@ -865,17 +1035,25 @@ async function reconcileUnknownResult() {
     return;
   }
   const operationId = state.outcomeUnknownId;
+  state.resultMissing = false;
+  state.reconciliation = "querying";
+  syncReconciliationNotice();
   try {
     const found = await readOperationResult(operationId);
+    if (state.outcomeUnknownId !== operationId) {
+      return;
+    }
     if (found) {
       applyStoredResult(found);
       return;
     }
-    if (state.outcomeUnknownId === operationId) {
-      state.outcomeUnknownId = null;
-    }
+    state.resultMissing = true;
+    state.reconciliation = "retry";
   } catch {
-    // SQLite still cannot say what happened. Keep confirmation disabled.
+    if (state.outcomeUnknownId === operationId) {
+      state.resultMissing = false;
+      state.reconciliation = "unknown";
+    }
   }
 }
 
@@ -953,11 +1131,24 @@ function applyResolution(status, body, action, operationId) {
   }
 }
 
+function confirmationIsBlocked(action, operationId) {
+  if (state.outcomeUnknownId !== operationId || !state.reconciliation) {
+    return false;
+  }
+  if (state.reconciliation === "retry") {
+    return action !== "confirm";
+  }
+  return true;
+}
+
 async function resolveOperation(action) {
   if (!state.operation || state.resolving) {
     return;
   }
   const operationId = state.operation.operation_id;
+  if (confirmationIsBlocked(action, operationId)) {
+    return;
+  }
   state.resolving = true;
   setBusy(action);
   updateOperationControls();
@@ -999,10 +1190,16 @@ function scheduleNextPoll() {
 }
 
 confirmButton.addEventListener("click", () => {
+  if (confirmButton.disabled) {
+    return;
+  }
   resolveOperation("confirm");
 });
 
 cancelButton.addEventListener("click", () => {
+  if (cancelButton.disabled) {
+    return;
+  }
   resolveOperation("cancel");
 });
 
@@ -1080,6 +1277,7 @@ movementFilters.addEventListener("reset", () => {
 });
 
 renderLoading();
+restoreUncertainOperation();
 enqueue(async () => {
   await loadOperatorCapabilities();
   await fetchCycleStatus();

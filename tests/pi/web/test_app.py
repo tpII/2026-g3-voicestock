@@ -64,6 +64,8 @@ async def test_root_serves_the_operator_page(client: httpx.AsyncClient) -> None:
     assert "Listo para escuchar" in body
     assert "Presioná el botón para hablar" in body
     assert 'id="activity-state"' in body
+    assert 'id="pipeline-failure"' in body
+    assert 'id="reconciliation-notice"' in body
     assert 'id="confirm-button"' in body
     assert 'id="cancel-button"' in body
     assert "Operación pendiente" in body
@@ -85,6 +87,8 @@ async def test_static_assets_are_served_from_the_application(
     assert styles.status_code == 200
     assert "text/css" in styles.headers["content-type"]
     assert ".operation-card" in styles.text
+    assert ".pipeline-failure" in styles.text
+    assert ".reconciliation-notice" in styles.text
     assert "https://" not in styles.text
     assert script.status_code == 200
     assert "javascript" in script.headers["content-type"]
@@ -93,6 +97,10 @@ async def test_static_assets_are_served_from_the_application(
     assert "/result" in page_script
     assert "No hay stock suficiente" in page_script
     assert "No se pudo determinar el resultado" in page_script
+    assert "Consultando el resultado guardado" in page_script
+    assert "reintentar la confirmación de esta misma operación" in page_script
+    assert "voicestock.uncertainOperationId" in page_script
+    assert "pipelineFailure" in page_script
     assert "La operación sigue pendiente" in page_script
     assert "ya corresponde a otra operación" in page_script
     assert "La operación ya fue resuelta." in page_script

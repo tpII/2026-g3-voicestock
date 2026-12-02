@@ -325,6 +325,28 @@ body {
   text-align: center;
 }
 
+.pipeline-failure {
+  margin: 20px auto 0;
+  max-width: 24rem;
+  padding: 12px 14px;
+  border: 1px solid #e4d3a8;
+  border-radius: 10px;
+  background: #f8f3e6;
+  color: #6a4b12;
+  text-align: center;
+}
+
+.reconciliation-notice {
+  margin: 0 auto 16px;
+  max-width: 28rem;
+  padding: 12px 14px;
+  border: 1px solid #c9d7e8;
+  border-radius: 10px;
+  background: #eef3f8;
+  color: #1f3d66;
+  text-align: center;
+}
+
 .empty-icon {
   width: 48px;
   height: 48px;

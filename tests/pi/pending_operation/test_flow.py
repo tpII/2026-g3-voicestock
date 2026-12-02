@@ -10,6 +10,7 @@ from fakes import ScriptedExecutor
 
 from pi.audio.artifact import AudioArtifact
 from pi.audio.errors import AudioStreamError
+from pi.communication import ClientErrorCode
 from pi.operation_contract import (
     InMemoryProductResolver,
     OperationValidator,
@@ -685,6 +686,48 @@ def test_pipeline_failures_stay_idle_and_do_not_touch_inventory(
         assert executor.stored is None
         assert flow.try_begin_recording() is True
         assert flow.get_status().failure is None
+    finally:
+        flow.close()
+
+
+@pytest.mark.parametrize(
+    ("envelope", "category", "message"),
+    [
+        (
+            _service_error("provider_not_configured", _SECRET),
+            OperationFailureCategory.PROVIDER_NOT_CONFIGURED,
+            "La interpretación no está configurada. "
+            "Presioná el botón para intentar de nuevo.",
+        ),
+        (
+            TransportEnvelope.failure(ClientErrorCode.AUDIO_READ_FAILURE, _SECRET),
+            OperationFailureCategory.AUDIO_READ_FAILED,
+            "No se pudo leer la grabación. Presioná el botón para intentar de nuevo.",
+        ),
+    ],
+)
+def test_unconfigured_provider_and_unreadable_audio_stay_idle(
+    tmp_path: Path,
+    envelope: TransportEnvelope,
+    category: OperationFailureCategory,
+    message: str,
+) -> None:
+    executor = ScriptedExecutor()
+    flow = _flow(EnvelopeClient(envelope), executor=executor)
+    try:
+        _finish(flow, _wav(tmp_path / "take.wav"))
+
+        status = flow.get_status()
+        assert status.phase is OperationPhase.IDLE
+        assert status.pending_operation is None
+        assert status.failure is not None
+        assert status.failure.category is category
+        assert status.failure.category is not OperationFailureCategory.PROVIDER_FAILED
+        assert status.failure.category is not OperationFailureCategory.UNEXPECTED
+        assert status.failure.category is not OperationFailureCategory.INVALID_RESPONSE
+        assert status.operator_message == message
+        assert _SECRET not in message
+        assert executor.calls == 0
     finally:
         flow.close()
 

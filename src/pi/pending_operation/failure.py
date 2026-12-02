@@ -18,11 +18,13 @@ class OperationFailureCategory(StrEnum):
     """Why the last attempt did not become a pending operation."""
 
     CAPTURE_FAILED = "capture_failed"
+    AUDIO_READ_FAILED = "audio_read_failed"
     TRANSCRIPTION_EMPTY = "transcription_empty"
     TRANSCRIPTION_FAILED = "transcription_failed"
     TRANSCRIPTION_TIMEOUT = "transcription_timeout"
     PC_UNREACHABLE = "pc_unreachable"
     COMMUNICATION_TIMEOUT = "communication_timeout"
+    PROVIDER_NOT_CONFIGURED = "provider_not_configured"
     PROVIDER_UNAVAILABLE = "provider_unavailable"
     PROVIDER_TIMEOUT = "provider_timeout"
     PROVIDER_FAILED = "provider_failed"
@@ -36,6 +38,9 @@ class OperationFailureCategory(StrEnum):
 _MESSAGES = {
     OperationFailureCategory.CAPTURE_FAILED: (
         "No se pudo grabar el audio. Presioná el botón para intentar de nuevo."
+    ),
+    OperationFailureCategory.AUDIO_READ_FAILED: (
+        "No se pudo leer la grabación. Presioná el botón para intentar de nuevo."
     ),
     OperationFailureCategory.TRANSCRIPTION_EMPTY: (
         "No se entendió lo que dijiste. Presioná el botón para intentar de nuevo."
@@ -51,6 +56,10 @@ _MESSAGES = {
     ),
     OperationFailureCategory.COMMUNICATION_TIMEOUT: (
         "La PC no respondió a tiempo. Presioná el botón para intentar de nuevo."
+    ),
+    OperationFailureCategory.PROVIDER_NOT_CONFIGURED: (
+        "La interpretación no está configurada. "
+        "Presioná el botón para intentar de nuevo."
     ),
     OperationFailureCategory.PROVIDER_UNAVAILABLE: (
         "El servicio de interpretación no está disponible. "
@@ -92,7 +101,7 @@ _SERVICE_CATEGORIES = {
     "catalog_unavailable": OperationFailureCategory.PROVIDER_UNAVAILABLE,
     "provider_timeout": OperationFailureCategory.PROVIDER_TIMEOUT,
     "provider_failure": OperationFailureCategory.PROVIDER_FAILED,
-    "provider_not_configured": OperationFailureCategory.PROVIDER_FAILED,
+    "provider_not_configured": OperationFailureCategory.PROVIDER_NOT_CONFIGURED,
     "invalid_input": OperationFailureCategory.INVALID_RESPONSE,
     "unsupported_command": OperationFailureCategory.INVALID_CONTRACT,
     "contract_mapping_failure": OperationFailureCategory.INVALID_CONTRACT,
@@ -101,7 +110,12 @@ _SERVICE_CATEGORIES = {
     "insufficient_product": OperationFailureCategory.SEMANTIC_REJECTION,
 }
 
+# request_encoding_failure comes only from the text client. The audio cycle
+# does not send that request, so it is not given a category here.
 _TRANSPORT_CATEGORIES = {
+    ClientErrorCode.AUDIO_READ_FAILURE.value: (
+        OperationFailureCategory.AUDIO_READ_FAILED
+    ),
     ClientErrorCode.CONNECTION_FAILED.value: (OperationFailureCategory.PC_UNREACHABLE),
     ClientErrorCode.TIMEOUT.value: OperationFailureCategory.COMMUNICATION_TIMEOUT,
     ClientErrorCode.UNEXPECTED_STATUS.value: OperationFailureCategory.INVALID_RESPONSE,

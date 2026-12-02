@@ -2,6 +2,11 @@
 
 ## Status
 
+Superseded by [ADR-0018](0018-transcribe-speech-on-the-pc-through-groq.md)
+on 1 December 2026. The hardware validation of 10 October 2026 measured every
+Whisper size above the RNF01 limit on the Raspberry Pi 3, and transcription
+moved to the PC. The text below is kept as it was.
+
 Proposed — 10 October 2026. Selected for the next hardware validation; acceptance
 on Raspberry Pi 3 and team review remain pending. A separate STT interface
 and adapter are now implemented; the exploration scripts themselves do not

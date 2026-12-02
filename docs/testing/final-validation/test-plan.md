@@ -4,7 +4,8 @@ Especificación de los recorridos. Los números observados viven en
 `executions/`, no en este archivo. La medición sigue el
 [protocolo](measurement-protocol.md).
 
-Versión del procedimiento: 1. Comportamiento leído en `develop`
+Versión del procedimiento: 2. La versión 1, en `2905dba`, pedía una sola frase
+por acción y no tuvo ejecuciones. El comportamiento se leyó en `develop`
 `3f0e1b764fdc3ef6a66708197ffc25256aaa5e8c`.
 
 ## Sistema bajo prueba
@@ -162,18 +163,60 @@ WHERE product_id = :producto;
 ## Guion de voz
 
 Se habla una operación por pulsación. El botón se mantiene apretado mientras
-se habla y `t_propuesta` empieza al soltarlo.
+se habla y `t_propuesta` empieza al soltarlo. Cada intento de FV-02 tiene su
+frase escrita antes de la sesión. La intención de esa fila no se modifica
+después de ver la tarjeta ni el texto reconocido.
 
-| Intención | Frase | Tarjeta si la interpretación coincide |
+### Alta: agregar 2 de Gaseosa Coca-Cola Zero 2.25 L
+
+Producto `gaseosa-coca-cola-zero-2250`. Si la propuesta coincide, el título es
+`Agregar 2 unidades de Gaseosa Coca-Cola Zero 2.25 L`.
+
+| Intento | Frase asignada |
+| --- | --- |
+| A1 | «Agregá dos Coca Zero de dos veinticinco» |
+| A2 | «Sumá dos Coca-Cola Zero de dos litros veinticinco» |
+| A3 | «Agregame dos Coca sin azúcar de dos litros y cuarto» |
+| A4 | «Quiero agregar dos gaseosas Coca Zero de dos veinticinco» |
+| A5 | «Agregá dos unidades de Coca-Cola Zero de dos litros y cuarto» |
+
+A1 y A3 usan los alias de esa fila. A2, A4 y A5 dicen la marca Coca-Cola, la
+variante Zero y la presentación de 2,25 L. «Sin azúcar de dos litros y cuarto»
+es el alias de esta fila. La Zero de 1,5 L se llama, en el catálogo, «de litro
+y medio», y esas palabras no entran en A1–A5.
+
+### Baja: quitar 1 de Gaseosa Coca-Cola Original 500 ml
+
+Producto `gaseosa-coca-cola-original-500`. Si la propuesta coincide, el título es
+`Quitar 1 unidad de Gaseosa Coca-Cola Original 500 ml`.
+
+| Intento | Frase asignada |
+| --- | --- |
+| B1 | «Quitá una Coca chica» |
+| B2 | «Sacá una Coca-Cola original de quinientos mililitros» |
+| B3 | «Quiero quitar una gaseosa Coca-Cola original de quinientos mililitros» |
+| B4 | «Restá una Coca chica» |
+| B5 | «Quitame una Coca-Cola original chica» |
+
+«Coca chica» es el alias de la original de 500 ml. En el catálogo no hay otra
+Coca de 500 ml. B2, B3 y B5 repiten variante y presentación para no caer en la
+de 1,5 L ni en la de 2,25 L. «Coca común» nombra la original de 2,25 L, así que
+no se usa en B1–B5.
+
+### Fuera de los diez
+
+| Uso | Frase | Intención escrita |
 | --- | --- | --- |
-| Alta | «Agregá dos Coca Zero de dos veinticinco» | Agregar, 2 unidades, producto Gaseosa Coca-Cola Zero 2.25 L. Título: `Agregar 2 unidades de Gaseosa Coca-Cola Zero 2.25 L` |
-| Baja | «Quitá una Coca chica» | Quitar, 1 unidad, producto Gaseosa Coca-Cola Original 500 ml. Título: `Quitar 1 unidad de Gaseosa Coca-Cola Original 500 ml` |
-| Ambigua | «Agregá dos paquetes de arroz» | Sin producto único: hay varias filas de arroz |
-| No usable | «Hola, ¿cómo estás?» | Sin operación de stock |
+| FV-03, cancelación, corte y reintento | La de A1. Si la cancelación no produce una tarjeta coincidente, seguir con A2 y después A3, hasta tres dichos | Agregar 2 de Gaseosa Coca-Cola Zero 2.25 L |
+| FV-03, pedido ambiguo | «Agregá dos paquetes de arroz» | Sin producto único: hay varias filas de arroz |
+| FV-03, pedido no usable | «Hola, ¿cómo estás?» | Sin operación de stock |
 
-La misma frase se mantiene durante los intentos de esa acción. Otra frase del
-catálogo es un desvío: se escribe antes del primer intento medido de esa
-acción y vale para todos los de esa acción.
+Esos dichos no reemplazan filas de A1–B5 ni entran en el conteo de los diez.
+
+Si al hablar se dice otra cosa, se anota lo dicho. La acción, el producto y la
+cantidad esperados siguen siendo los de la fila. Una frase nueva, distinta de
+esta tabla, es un desvío y se escribe antes de ese intento, con la misma
+intención.
 
 Si la tarjeta de voz no muestra «Texto reconocido», no se confirma. Una
 confirmación de voz sin texto no puede guardar el movimiento y la operación
@@ -237,11 +280,16 @@ copia de esa respuesta antes de reiniciar o de cerrar el registro.
 - El código HTTP hacia `api.groq.com` muestra que la otra interfaz tiene
   salida. El valor se anota; no se lo convierte en un umbral.
 
-### Datos
+### Checklist
 
-Condiciones completas, salida de `status`, cantidades base, nombres de
-interfaz, direcciones, código HTTP de la prueba de salida y los tres cuerpos
-o cabeceras pedidos.
+Se completa al cerrar el recorrido. Durante los comandos alcanza con guardar
+la transcripción.
+
+- [ ] Git de la Pi y de la PC anotado una vez
+- [ ] Base de campaña distinta de la que se conserva; `status` y las tres cantidades guardados
+- [ ] Interfaces, direcciones y código HTTP de salida a Internet anotados
+- [ ] Página en reposo, carga manual visible y demo ausente
+- [ ] Servidor de la PC en `groq` y Pi apuntando a `http://192.168.50.2:8000`
 
 ### Evidencia mínima
 
@@ -266,56 +314,73 @@ Groq sigue en marcha. `base(producto)` ya está escrita.
 
 ### Procedimiento
 
-1. Repetir 5 veces el alta del guion. En cada intento: pulsar, hablar, soltar,
-   cronometrar hasta la tarjeta o hasta el aviso, anotar la fila y decidir.
-2. Confirmar solo una tarjeta que diga agregar, 2 unidades y Gaseosa Coca-Cola
-   Zero 2.25 L. Cronometrar `t_stock` con la secuencia del protocolo.
-3. Cancelar cualquier otra tarjeta. Tiene que verse `Operación cancelada` y el
-   stock no cambia. El próximo intento espera el reposo.
-4. Repetir 5 veces la baja del guion, con la misma disciplina, sobre Gaseosa
-   Coca-Cola Original 500 ml y cantidad 1.
-5. Después de cada confirmación, recalcular `esperado` y compararlo con
-   Catálogo y con SQLite.
-6. Al cierre, guardar las consultas de movimientos y de `operation_results` de
-   los dos productos.
+1. Hablar A1, A2, A3, A4 y A5, en ese orden. En cada uno: pulsar, decir la
+   frase de esa fila, soltar, cronometrar y anotar solo la propuesta, la
+   decisión y el tiempo.
+2. Confirmar cuando la tarjeta diga agregar, 2 unidades y Gaseosa Coca-Cola
+   Zero 2.25 L, y haya texto reconocido. Cronometrar `t_stock`. En esa fila
+   anotar el stock leído y el esperado.
+3. Cancelar cualquier otra tarjeta. Tiene que verse `Operación cancelada`. El
+   stock de esa fila queda en el valor anterior. El próximo intento espera el
+   reposo.
+4. Hablar B1, B2, B3, B4 y B5 con la misma disciplina. La intención de cada
+   una es quitar 1 de Gaseosa Coca-Cola Original 500 ml.
+5. Al cierre, una sola vez, guardar el SQL de movimientos y de
+   `operation_results` de los dos productos. Comparar ese resultado con la
+   cuenta de las filas confirmadas. Completar la clase de cada intento y las
+   dos conclusiones.
 
 Entre intento e intento la página tiene que volver a `Listo para escuchar`
 antes de pulsar de nuevo. Mientras hay una tarjeta, el botón no abre otro
 ciclo.
 
-### Resultado esperado
+### Dos conclusiones
 
-- Al menos un alta y una baja quedan confirmadas, con el título del guion, un
-  texto reconocido visible y el stock igual al esperado.
-- Cada confirmación de alta suma 2 al producto Zero 2.25 L y agrega un
-  movimiento `voice_operation` de delta `+2`.
-- Cada confirmación de baja resta 1 al producto Original 500 ml y agrega un
-  movimiento `voice_operation` de delta `-1`.
-- El historial muestra el texto reconocido de esa frase y el id de la
-  operación.
-- Los intentos no confirmados dejan la cantidad anterior.
-- Las diez filas previstas existen. Las filas extra, si hicieron falta para
-  ver un alta y una baja, también.
+Se escriben por separado. Un **PASSED** de este recorrido junta los criterios
+de abajo. No es una tasa de reconocimiento ni se extiende fuera de la sesión.
 
-### Datos
+**Éxito funcional.** Al menos un alta y una baja, coincidentes con la intención
+de su fila, llegan a confirmación, al stock, a un movimiento y a
+`operation_results`. Cada alta confirmada suma 2 a la Zero de 2,25 L y agrega
+un movimiento `voice_operation` de delta `+2`. Cada baja confirmada resta 1 a
+la original de 500 ml y agrega un movimiento de delta `-1`. El historial muestra
+el texto reconocido y el id. Lo no confirmado deja la cantidad anterior.
 
-La tabla de intentos del protocolo y, para cada confirmación, `operation_id`,
-`t_propuesta`, `t_stock`, cantidad leída y cantidad esperada.
+**Desempeño observado de voz.** Sobre los diez intentos A1–B5, sin dejar
+ninguno afuera: cuántos propusieron la acción, el producto y la cantidad de su
+fila; cuántos se confirmaron; y, para cada uno que no se confirmó, el motivo
+(propuesta distinta, rechazo o aviso, falla técnica, texto reconocido vacío, o
+`not_collected`). Esos conteos describen esta sesión.
+
+Si al terminar los diez falta el alta confirmada o la baja confirmada, se
+puede seguir en la misma ejecución. Cada extra reutiliza una frase ya escrita
+de esa acción, se marca `extra` y conserva la misma intención. No reemplaza
+una fila A o B y no entra en el conteo de los diez. Si el alta o la baja que
+cierran el circuito son un extra, el informe lo dice. Si se corta antes, lo
+que no se hizo queda `not_collected`.
+
+### Checklist
+
+- [ ] A1–A5 y B1–B5 tienen fila, con lo observado y la decisión
+- [ ] La intención de cada fila es la de la tabla, escrita antes de hablar
+- [ ] Solo se confirmó una propuesta que coincidía con esa intención y tenía texto reconocido
+- [ ] El SQL de los dos productos está enlazado una vez, al cierre
+- [ ] La conclusión funcional y el conteo de los diez están separados
 
 ### Evidencia mínima
 
-La tabla completa y el SQL de los dos productos al cierre. Una captura de una
-tarjeta de alta y otra de baja puede acompañarlas; si se guarda, no lleva
-credenciales y se referencia con SHA-256.
+La tabla de los diez y el SQL de cierre. Una captura de una tarjeta de alta y
+otra de baja puede acompañarlas; si se guarda, no lleva credenciales y se
+referencia con SHA-256.
 
 ### Criterios
 
 | Id | Se cumple cuando |
 | --- | --- |
-| FV-02-A | Hay al menos un alta confirmada y una baja confirmada, coincidentes con el guion |
-| FV-02-B | Cada stock leído después de una decisión es el `esperado` de esa decisión |
+| FV-02-A | Éxito funcional: al menos un alta y una baja correctas quedaron confirmadas, con stock, movimiento e historial iguales al esperado |
+| FV-02-B | Cada stock leído en una confirmación, y el SQL de cierre, coinciden con el `esperado` de las filas confirmadas |
 | FV-02-C | Cada confirmación tiene su movimiento y su fila `confirmed`; cada cancelación no mueve stock |
-| FV-02-D | Todos los intentos hechos están en la tabla, con clase y coincidencia de campos |
+| FV-02-D | Los diez intentos están en la tabla, con cuántos propusieron bien, cuántos se confirmaron y el motivo de cada uno que no se confirmó |
 
 ## FV-03 — Cancelación, pedido no usable y comunicación
 
@@ -328,17 +393,19 @@ Anota ese stock como referencia de este recorrido.
 
 ### Procedimiento
 
-1. **Cancelación.** Decir el alta del guion. Si la tarjeta coincide, pulsar
-   Cancelar. Si no coincide, cancelarla igual y anotar `interpretacion`; repetir
-   esta frase hasta obtener una tarjeta coincidente y cancelarla, o hasta tres
-   dichos. Esos dichos se registran y no entran en el resumen de FV-02.
+1. **Cancelación.** Decir la frase A1. Si la tarjeta coincide con agregar 2 de
+   Gaseosa Coca-Cola Zero 2.25 L, pulsar Cancelar. Si no coincide, cancelarla
+   igual y anotar `interpretacion`. Seguir con A2 y, si todavía no hubo una
+   tarjeta coincidente, con A3. Esos dichos quedan en la tabla de pasos y no
+   entran en el conteo de los diez.
 2. **Ambiguo.** Decir «Agregá dos paquetes de arroz».
 3. **No usable.** Decir «Hola, ¿cómo estás?».
 4. **Falla inducida.** Dejar la página abierta y detener solo
    `voicestock-pc-server` con Ctrl+C. No pasar el servidor a `stub` y no
-   desconectar la red. Pulsar, decir el alta y soltar.
+   desconectar la red. Pulsar, decir la frase A1 y soltar.
 5. **Reintento.** Volver a arrancar el servidor con las mismas variables
-   `groq`. Decir el alta, confirmarla solo si coincide, y leer el stock.
+   `groq`. Decir la frase A1 y confirmarla solo si coincide con agregar 2 de
+   esa Zero. Leer el stock en Catálogo.
 
 ### Resultado esperado
 
@@ -358,11 +425,12 @@ Anota ese stock como referencia de este recorrido.
 - El reintento coincidente se confirma, suma 2 a Coca Zero 2.25 L y deja el
   movimiento y la fila `confirmed`.
 
-### Datos
+### Checklist
 
-Para cada paso: frase, `phase`, categoría y mensaje si los hay, decisión,
-stock antes y después, y `t_aviso` o `t_propuesta` más `t_stock` en el
-reintento. El tiempo del reintento queda separado del resumen de FV-02.
+- [ ] Cancelación, ambiguo, saludo, corte y reintento tienen una fila cada uno
+- [ ] El stock de cierre se comparó con el de FV-02 más el reintento que se haya confirmado
+- [ ] `system-status` del corte y del reintento está enlazado
+- [ ] El tiempo del reintento quedó fuera del resumen de A1–B5
 
 ### Evidencia mínima
 
@@ -410,9 +478,12 @@ Carga manual está visible.
 
 Este recorrido se hace una vez. No aporta serie de tiempos.
 
-### Datos
+### Checklist
 
-Stock antes y después, `operation_id`, filas de movimiento y de resultado.
+- [ ] Stock de la yerba anotado antes de preparar y después de confirmar
+- [ ] La fila de Movimientos se leyó en la página
+- [ ] El SQL de la yerba se guardó una vez al cierre
+- [ ] Las dos gaseosas conservan el esperado dejado por FV-03
 
 ### Evidencia mínima
 
@@ -460,10 +531,12 @@ de detener el proceso.
 - Los movimientos y las filas confirmadas anteriores siguen presentes, con los
   mismos id.
 
-### Datos
+### Checklist
 
-Método de reinicio, id abandonado, stock antes y después, conteo de
-movimientos y la consulta de ese `operation_id`.
+- [ ] Id abandonado, producto, acción y cantidad copiados antes de detener
+- [ ] Método de reinicio anotado
+- [ ] Stock y movimientos de después enlazados con los de antes
+- [ ] Ese id no quedó `confirmed`
 
 ### Evidencia mínima
 
@@ -483,8 +556,9 @@ las mismas lecturas después del arranque.
 Un recorrido queda **PASSED** cuando todos sus criterios se cumplen con la
 evidencia de esa ejecución. **FAILED** cuando un criterio obligatorio no se
 cumple. **BLOCKED** cuando no se pudo armar una precondición. Esos estados
-describen la ejecución escrita. No convierten la campaña en una medición
-estadística ni arrastran resultados de v0.5.0.
+describen la ejecución escrita. **PASSED** en FV-02 dice que el circuito se
+vio y que los diez intentos quedaron contados. No afirma una tasa general de
+reconocimiento. No arrastra resultados de v0.5.0.
 
 El informe, cuando se redacte, usa el resumen del protocolo y cita los
 registros. Este plan no se actualiza con los números observados: los números

@@ -40,38 +40,43 @@ como si fuera el tiempo de una propuesta exitosa.
 
 ## Repeticiones de voz
 
-FV-02 prevé 5 intentos de alta y 5 de baja, en el orden del plan. Cada uno se
-anota, salga bien o mal. No se descarta el primero y no se reemplaza una fila
-fallida por otra posterior.
+FV-02 tiene diez intentos, A1–A5 y B1–B5, con la frase y la intención ya
+escritas en el plan. Cada uno se anota, salga bien o mal. No se descarta el
+primero y no se reemplaza una fila fallida por otra posterior. La comparación
+usa la intención de esa fila. No se cambia después de oír el resultado.
 
 Esos diez intentos son el plan de la sesión. No son una muestra que autorice
-desvío estándar, percentil ni prueba de hipótesis.
+desvío estándar, percentil, prueba de hipótesis ni un porcentaje mínimo de
+acierto.
 
-Si al terminar los diez falta un alta confirmada o una baja confirmada, se
-puede seguir en la misma ejecución. Las filas extra también se conservan. Si
-se corta antes, lo que no se hizo queda `not_collected`: no es un fallo del
-producto, y el criterio de haber visto ese efecto queda sin cumplir.
+Un intento `extra`, si hizo falta para ver un alta o una baja confirmada,
+queda en la tabla y fuera del conteo de los diez. Si se corta antes, lo que
+no se hizo queda `not_collected`: no es un fallo del producto, y el criterio
+funcional queda sin cumplir.
 
 FV-03 aporta un reintento después de la falla inducida. Su tiempo no entra en
 el resumen de FV-02: el servidor acaba de reiniciarse. FV-04 no se cronometra
 en serie.
 
-## Qué se anota en cada intento de voz
+## Qué se anota, y cuándo
 
-- Frase dicha.
-- Acción, producto y cantidad previstos.
-- Texto reconocido, o el aviso si no hay tarjeta.
-- Acción, producto, cantidad y unidad propuestos. Si no hay tarjeta, `ninguno`.
-- Coincidencia de cada campo: `si` o `no`.
-- Decisión: `confirmar`, `cancelar` o `sin tarjeta`.
-- Clase, según la tabla de abajo.
-- `t_propuesta`, `t_stock` o `t_aviso`, con la unidad que mostró el instrumento.
-- Stock esperado y stock leído después de la decisión.
+Durante el intento se completa una fila chica: texto reconocido o aviso,
+propuesta, si coincide con la intención ya escrita, decisión y un tiempo. El
+stock leído se anota en esa fila cuando se abrió Catálogo para confirmar. Si
+no hubo confirmación, el stock de la fila queda como el último leído.
 
-Se confirma solo cuando acción, producto y cantidad coinciden con lo dicho.
-Una propuesta distinta se cancela. Confirmar una propuesta distinta es un
-fallo del recorrido: el stock dejaría de corresponder a la intención
-registrada.
+La frase asignada y la intención no se reescriben en la sesión: ya están en
+la fila. Si se dijo otra cosa, se agrega una nota con las palabras dichas.
+
+Al cerrar el recorrido se completan la clase, el stock esperado contra el
+observado y, una sola vez, el SQL o el HTTP de ese recorrido. El entorno y el
+Git se registran en FV-01. Los recorridos siguientes enlazan esa ejecución y
+anotan solo lo que cambió.
+
+Se confirma solo cuando acción, producto y cantidad coinciden con la intención
+de la fila y la tarjeta muestra texto reconocido. Una propuesta distinta se
+cancela. Confirmar una propuesta distinta deja el stock fuera de la cuenta y
+el recorrido no cumple el criterio de stock.
 
 ## Clases de resultado
 
@@ -104,19 +109,30 @@ proveedor no se copia al registro si puede contener datos de la cuenta.
 
 ## Resumen para el informe
 
-Cuando existan registros, el informe cuenta:
+Cuando existan registros, el informe separa dos conclusiones.
 
-- intentos, éxitos, interpretaciones, fallas de sistema e intentos no hechos;
-- para `t_propuesta` y para `t_stock` de los éxitos: cantidad, mínimo, mediana
-  y máximo;
-- la media aritmética solo si hay al menos dos éxitos en ese intervalo, dicha
-  como descripción de esas lecturas.
+**Éxito funcional del circuito.** Dice si al menos un alta y una baja
+correctas llegaron a confirmación, stock, movimiento e historial. Es el
+criterio FV-02-A. Si ese alta o esa baja fue un intento `extra`, se lo nombra.
+Un recorrido **PASSED** puede apoyarse en ese circuito. No se presenta como
+prueba de una tasa general de reconocimiento.
+
+**Desempeño observado de voz.** Sobre A1–B5, sin elegir solo los que salieron
+bien: cuántos propusieron la acción, el producto y la cantidad de su fila;
+cuántos de esos diez se confirmaron; y por qué no se confirmó cada uno de los
+demás. Los motivos se agrupan en propuesta distinta, rechazo o aviso, falla
+técnica, texto reconocido vacío y `not_collected`. Los intentos `extra` se
+cuentan aparte.
+
+Al lado, para `t_propuesta` y para `t_stock` de las confirmaciones coincidentes:
+cantidad, mínimo, mediana y máximo. La media aritmética solo si hay al menos
+dos valores, dicha como descripción de esas lecturas.
 
 La mediana, con cantidad impar, es el valor central. Con cantidad par, es el
 promedio de los dos centrales, sin agregar precisión que las lecturas no
-tienen. No se publica desvío, percentil ni intervalo. No se mezcla `t_aviso`
-con `t_propuesta`. No se informa una tasa como si fuera la exactitud del
-producto fuera de esta sesión.
+tienen. No se publica desvío, percentil, intervalo ni un porcentaje mínimo. No
+se mezcla `t_aviso` con `t_propuesta`. No se convierte el conteo de los diez
+en la exactitud del producto fuera de esta sesión.
 
 Al lado van las limitaciones que se hayan observado y las que este protocolo
 ya acepta: dependencia de Internet y de Groq, una sola operación por frase,
@@ -126,7 +142,8 @@ temperatura se escribe solo si hubo termómetro; si no, **NOT MEASURED**.
 
 ## Condiciones que permiten leer los tiempos
 
-En la primera ejecución de la sesión, y de nuevo si algo cambia:
+Se escriben una vez, en FV-01. Otra ejecución de la misma sesión enlaza ese
+registro y copia un ítem solo si cambió. FV-01 incluye:
 
 - `git rev-parse HEAD`, `git status --porcelain` y la rama, en la Pi y en la PC;
 - modelo de la Pi, `PRETTY_NAME`, `uname -srvmo`, `python --version`;

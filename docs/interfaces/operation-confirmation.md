@@ -119,17 +119,21 @@ fingerprint, not a second key.
 
 A matching terminal row is also dropped from memory on the next status or
 current read, even if `clear` failed after the commit. An incompatible row
-is not dropped by that read. The page, if the confirm or cancel `fetch`
-throws, calls `GET /api/v1/pending-operation/{operation_id}/result` before it
-allows another attempt.
+is not dropped by that read. A lost HTTP response does not apply a second
+delta: the next confirm or cancel of that id reads the row first. `404` from
+the result route means no row is stored yet, not that the attempt failed.
+How the page keeps the same id and the original action, and when it offers
+one manual retry, is the
+[pending operation page](pending-operation-web-ui.md#confirm-and-cancel).
 
 `ProvisionalOperationExecutor` has no row. Its retry memory is the in-process
 `last_resolution`, and it disappears with the process.
 
 ## Restart
 
-An unconfirmed pending operation lives only in the flow. Process start does
-not restore it and does not execute it.
+An unconfirmed pending operation lives only in the flow. It does not expire
+while the page is waiting. Process start does not restore it, does not
+resend the audio, and does not confirm it.
 
 A terminal row remains. Another process that opens the same file can read it
 by `operation_id`. Confirming that id again returns the stored outcome and

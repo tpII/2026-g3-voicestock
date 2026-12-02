@@ -235,10 +235,12 @@ The service only reports failures; it does not recover from them.
   fallback to another provider and no state kept between calls.
 - `detail` is diagnostic. Callers branch on `code`.
 - On the Raspberry Pi, a transport error, a typed service error or a
-  `ValidationRejection` ends the attempt without creating a pending operation.
-  `PendingOperationFlow` returns to `IDLE` and shows a fixed operator message.
-  Retries and recovery beyond that message are not implemented. See
+  `ValidationRejection` ends the attempt without creating a pending operation
+  and without changing stock. `PendingOperationFlow` returns to `IDLE` and
+  keeps the last failure in memory. The Pi category and the fixed operator
+  message are
   [the operation workflow](../architecture/pending-operation-flow.md#errors).
+  The service itself does not retry and does not choose that message.
 
 ## Automated verification
 

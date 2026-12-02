@@ -81,6 +81,9 @@ worker asks `try_begin_recording()` before it starts the microphone, and a
 - `IDLE`, `RECORDING`, and `PROCESSING` hold none.
 - A confirm, a cancel, or a business rejection that reaches a terminal row
   removes that operation and returns to `IDLE`.
+- `WAIT_CONFIRMATION` does not expire. The pending operation stays until a
+  terminal result clears it or the process stops. Restart discards it and
+  does not confirm or resend anything.
 - `execution_failed` and `outcome_unknown` leave the same operation pending.
 - Cancel calls the executor. With `InventoryExecutor` it stores a
   cancellation and does not change stock. The provisional executor writes
@@ -169,7 +172,7 @@ Not implemented as a production voice pipeline:
   in `pc.main`. That handler describes the received WAV. It does not
   transcribe it and it does not return a `ContractPayload`.
 - A current PC therefore answers with a payload the Pi rejects as a contract.
-  The cycle returns to `IDLE` with the contract-rejection message. Replacing
+  The cycle returns to `IDLE` with `invalid_contract`. Replacing
   that handler is other work. This document does not treat a full spoken
   command, from microphone to confirmed stock, as validated.
 
@@ -281,27 +284,54 @@ Limits:
 
 ## Errors
 
-Operator text is Spanish, fixed in the flow. It is shown when the cycle is
-back in `IDLE`. It is cleared when a new recording starts or a pending
-operation is stored.
+A failed capture or interpretation returns to `IDLE`. It does not create a
+pending operation, does not call the executor, and does not change stock.
+The flow does not retry audio or interpretation. The last failure stays in
+memory as `OperationFailure`: a stable category and one fixed Spanish
+message. `operator_message` is that same message, not a second text. The
+failure is cleared when a new recording starts or a pending operation is
+stored. There is no `ERROR` phase.
 
-| Situation | Phase after | Pending operation | Operator message |
-| --- | --- | --- | --- |
-| `AudioCaptureError`, or any other exception, while starting the capture | `IDLE` | none | `No se pudo grabar el audio. Presioná el botón para intentar de nuevo.` |
-| `TransportEnvelope` with status `error` | `IDLE` | none | `No se pudo comunicar con la PC. Presioná el botón para intentar de nuevo.` |
-| Service result that is not a success | `IDLE` | none | `La PC no pudo interpretar el pedido. Presioná el botón para intentar de nuevo.` |
-| `ValidationRejection`, including a PC payload that is not a contract | `IDLE` | none | `El pedido no es una operación válida. Presioná el botón para intentar de nuevo.` |
-| Unexpected failure while sending, reading the response, or building the pending operation | `IDLE` | none | `Ocurrió un error inesperado. Presioná el botón para intentar de nuevo.` |
-| Confirm returns `execution_failed` or `outcome_unknown`, or raises | `WAIT_CONFIRMATION` | kept | none from the flow; the page explains the failure |
-| Confirm, cancel, or business rejection reaches a terminal row | `IDLE` | removed | cleared |
+The category comes from the structured code already produced by capture, the
+HTTP client, the PC `ServiceResult`, or `OperationValidator`. The free-text
+`detail` is not read. Service and transport codes are defined in the
+[interpretation service](../interfaces/interpretation-service.md) and the
+[PC communication](../interfaces/pc-communication.md) documents. An interpretation outcome is mapped by `category_for_outcome` in
+`pi.pending_operation.failure`.
+
+| Category | Operator message | Signal |
+| --- | --- | --- |
+| `capture_failed` | No se pudo grabar el audio. Presioná el botón para intentar de nuevo. | `AudioCaptureError` while `RECORDING` and nothing is pending. |
+| `audio_read_failed` | No se pudo leer la grabación. Presioná el botón para intentar de nuevo. | Client `audio_read_failure`. The WAV was not sent. |
+| `transcription_empty` | No se entendió lo que dijiste. Presioná el botón para intentar de nuevo. | Service `empty_transcription`. |
+| `transcription_failed` | No se pudo transcribir el audio. Presioná el botón para intentar de nuevo. | Service `transcription_failure`. |
+| `transcription_timeout` | La transcripción tardó demasiado. Presioná el botón para intentar de nuevo. | Service `transcription_timeout`. |
+| `pc_unreachable` | No se pudo comunicar con la PC. Presioná el botón para intentar de nuevo. | Client `connection_failed`. |
+| `communication_timeout` | La PC no respondió a tiempo. Presioná el botón para intentar de nuevo. | Client `timeout`. |
+| `provider_not_configured` | La interpretación no está configurada. Presioná el botón para intentar de nuevo. | Service `provider_not_configured`. |
+| `provider_unavailable` | El servicio de interpretación no está disponible. Presioná el botón para intentar de nuevo. | Service `provider_unavailable` or `catalog_unavailable`. |
+| `provider_timeout` | La interpretación tardó demasiado. Presioná el botón para intentar de nuevo. | Service `provider_timeout`. |
+| `provider_failed` | No se pudo interpretar el pedido. Presioná el botón para intentar de nuevo. | Service `provider_failure`. |
+| `invalid_response` | La respuesta de la PC no se pudo leer. Presioná el botón para intentar de nuevo. | Service `invalid_input`, a missing service code, or a transport or server code that means the body could not be used: `unexpected_status`, `invalid_response_encoding`, `invalid_envelope`, `invalid_json`, `unsupported_media_type`, `invalid_request`, `handler_failure`, `serialization_failure`, `audio_too_large`, `empty_audio`, `invalid_audio`. |
+| `invalid_contract` | El pedido no tiene un formato válido. Presioná el botón para intentar de nuevo. | Service `unsupported_command` or `contract_mapping_failure`, or a structural `RejectionReason`. |
+| `unknown_product` | No se reconoció el producto. Presioná el botón para intentar de nuevo. | Service or rejection `unknown_product`. |
+| `semantic_rejection` | El pedido no es una operación válida. Presioná el botón para intentar de nuevo. | Service `ambiguous_product` or `insufficient_product`, or a semantic `RejectionReason`. |
+| `unexpected` | Ocurrió un error inesperado. Presioná el botón para intentar de nuevo. | An unknown service or rejection code, or a transport code the audio cycle does not emit. `request_encoding_failure` belongs only to the text client. |
 
 A capture error is applied only while the phase is `RECORDING`. The same
-callback in another phase does not move the cycle.
+callback in another phase does not move the cycle. A late result from an
+older attempt does not clear a newer pending operation.
 
-The flow does not retry a failed capture or a failed PC request. Persistence
-of a terminal confirmation is the
+| Confirmation outcome | Phase after | Pending operation |
+| --- | --- | --- |
+| `execution_failed` or `outcome_unknown` | `WAIT_CONFIRMATION` | kept. The flow stores no operator message; the page explains it. |
+| Confirm, cancel, or business rejection reaches a terminal row | `IDLE` | removed, and the previous failure is cleared. |
+
+Persistence of a terminal confirmation is the
 [operation confirmation](../interfaces/operation-confirmation.md), not a
-replay of the capture.
+replay of the capture. The page shows the failure and reconciles a lost
+confirm or cancel in the
+[pending operation page](../interfaces/pending-operation-web-ui.md).
 
 ## Limits
 
@@ -324,8 +354,9 @@ replay of the capture.
 ## Public status and the web
 
 `get_status()` returns an `OperationCycleStatus`: phase, headline, detail,
-optional `operator_message`, and the pending view only in
-`WAIT_CONFIRMATION`. The integrated runtime passes the flow itself as the
+optional `operator_message`, the last `failure` or `null`, and the pending
+view only in `WAIT_CONFIRMATION`. When `failure` is set, `operator_message`
+is `failure.message`. The integrated runtime passes the flow itself as the
 status port of `create_app`.
 
 `GET /api/v1/system-status` copies that snapshot. The route does not change

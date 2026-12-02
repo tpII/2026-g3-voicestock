@@ -41,14 +41,14 @@ the next phase. The physical button starts a capture.
 | `phase` | What the operator sees |
 | --- | --- |
 | Connecting | First load, before the first status response: `Conectando...` in the workspace and `Conectando` in the header. |
-| `idle` | `headline` and `detail` from the status. Normally `Listo para escuchar` and the request to press the button. Header: `Listo`. `operator_message`, when present, is shown under that text. |
+| `idle` | `headline` and `detail` from the status. Normally `Listo para escuchar` and the request to press the button. Header: `Listo`. A `failure` is a separate amber notice with `failure.message`. The card and its buttons stay hidden. `operator_message` is not shown again when it repeats that failure. |
 | `recording` | `headline` and `detail` (`Escuchando...`, then the request to release the button). The card is hidden. Header: `Listo`. |
 | `processing` | `headline` (`Procesando solicitud...`). The card is hidden. Header: `Listo`. |
 | `wait_confirmation` | The pending card, when `pending_operation` is present. Eyebrow `Operación pendiente`. The title is `confirmation_message`. Then product, operation, quantity, and unit. Header: `Listo`. |
 | Resolving | After Confirm or Cancel. Both buttons are disabled. The chosen one reads `Confirmando...` or `Cancelando...`. |
 | Execution failure | The card stays. `No se pudo confirmar la operación.` The operation is still pending and can be tried again. The buttons are enabled. |
 | Business rejection | The card is not left as pending. `No hay stock suficiente. La operación fue rechazada y el stock no cambió.` or, for another `reason`, `La operación fue rechazada y el stock no cambió.` |
-| Unknown outcome | Both buttons stay disabled. `No se pudo determinar el resultado. No confirmes de nuevo hasta consultar el estado.` Later polls call the result route. |
+| Unknown outcome | Both buttons stay disabled. `No se pudo determinar el resultado. No confirmes ni canceles de nuevo hasta consultar el estado.` While the query runs, the notice is `Consultando el resultado guardado de esta operación.` |
 | Conflict, pending remains | The card stays. `No se aplicó porque ese identificador ya corresponde a otra operación. La operación sigue pendiente.` |
 | Conflict, pending is gone | `La operación ya fue resuelta.` The page does not undo the stored action. |
 | Application not ready | `503` `application_not_ready`. The card is hidden. `VoiceStock todavía no está disponible. Reintentando conexión...` Header: `No disponible`. |
@@ -97,10 +97,24 @@ After the response, the page requests `GET /api/v1/system-status` immediately.
 | `503` `outcome_unknown` | Disable confirm and cancel, show the unknown-outcome text, and keep asking the result route. |
 | `404` `no_pending` | Refresh. The following status shows `idle` when nothing is pending. |
 | `503` `application_not_ready` | Application not ready, and keep polling. |
-| network failure on confirm or cancel | `GET /api/v1/pending-operation/{operation_id}/result` before another attempt. A stored `confirmed`, `cancelled`, or `rejected` outcome is shown as that outcome. `404` falls back to the execution-failure text for confirm, or a retry notice for cancel. A `503` `outcome_unknown` disables the buttons. |
+| network failure, `503` `outcome_unknown`, or a result query that fails | Remember `operation_id` and the original action, `confirm` or `cancel`. Query `GET /api/v1/pending-operation/{operation_id}/result`. Both buttons stay disabled until that query returns. |
 | network failure on the status poll | Disconnected, and keep polling. |
 
 A following status of `idle` returns the page to the idle headline and
 detail. A terminal notice from the table above can remain under that text.
 It does not replace the workspace, and it does not mean the operation is
-still pending.
+still pending. A pipeline `failure` uses its own notice and is not the
+confirmation error inside the card.
+
+The page stores only `{ "operationId", "action" }` under
+`sessionStorage` key `voicestock.uncertainOperation`. It does not store the
+order. A value that is not exactly those two fields, or whose action is not
+`confirm` or `cancel`, is ignored. The pair survives a reload and is removed
+when a terminal result is shown.
+
+| Result query while that id is tracked | Page |
+| --- | --- |
+| `200` `confirmed`, `cancelled`, or `rejected` | Show that stored outcome, even if it is not the action the page expected. Clear the stored pair. |
+| `503` `outcome_unknown`, or the query fails | Keep both actions disabled and keep the pair. |
+| `404`, and the same pending operation is still on screen | Do not call that a failure. The notice is `El resultado todavía no está registrado. Podés reintentar la confirmación de esta misma operación.` or the same sentence with `cancelación`. Only that original action is enabled, as `Reintentar confirmación` or `Reintentar cancelación`, and only for the same id. The other button stays disabled. The page does not POST by itself and does not mint a new id. |
+| `404`, and that operation is no longer pending | Do not show confirm or cancel for it. The notice is `No se encontró un resultado registrado para {operation_id}. El resultado sigue siendo incierto y se continuará consultando con ese mismo identificador. Dejar de seguir solo descarta el seguimiento local: no modifica el stock ni resuelve la operación.` `Dejar de seguir` removes only the stored pair. The rest of an idle page stays usable. |

@@ -244,7 +244,7 @@ What the client does and does not do:
 | `VOICESTOCK_PC_HOST` | PC | `127.0.0.1` | Interface the server listens on; `0.0.0.0` for the network. |
 | `VOICESTOCK_PC_PORT` | PC | `8000` | TCP port of the server. |
 | `VOICESTOCK_PC_URL` | Raspberry Pi | `http://127.0.0.1:8000` | Base URL of the PC server; `http` or `https` with a host. |
-| `VOICESTOCK_PC_TIMEOUT` | Raspberry Pi | `60` | Seconds; finite and positive. |
+| `VOICESTOCK_PC_TIMEOUT` | Raspberry Pi | `60` | Seconds for each HTTP phase; finite and positive. Not a total duration. |
 
 The timeout applies separately to each phase of the request: connecting,
 sending and waiting for the response. It is not an absolute wall-clock

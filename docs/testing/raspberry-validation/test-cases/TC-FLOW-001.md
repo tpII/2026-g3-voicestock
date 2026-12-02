@@ -48,16 +48,16 @@ Type: functional, negative. No speech-to-text and no language model.
 - `pi.communication.client.ClientErrorCode`: `connection_failed` and
   `timeout` are both transport failures. The public status does not publish
   `error.code`.
-- Operator sentences in `flow.py`:
-  - contract rejection: `El pedido no es una operación válida. Presioná el botón para intentar de nuevo.`
-  - transport: `No se pudo comunicar con la PC. Presioná el botón para intentar de nuevo.`
-  - service error, not expected here: `La PC no pudo interpretar el pedido. Presioná el botón para intentar de nuevo.`
+- Operator sentences in `pi.pending_operation.failure`. The catalog is
+  [the operation workflow](../../../architecture/pending-operation-flow.md#errors).
+  - contract rejection (`invalid_contract`): `El pedido no tiene un formato válido. Presioná el botón para intentar de nuevo.`
+  - connection failure (`pc_unreachable`): `No se pudo comunicar con la PC. Presioná el botón para intentar de nuevo.`
+  - response timeout (`communication_timeout`): `La PC no respondió a tiempo. Presioná el botón para intentar de nuevo.`
 
-Scenarios B and C use the same transport sentence. The execution
-distinguishes them by the peer evidence and by the time until idle, not by
-a second sentence. A contract-rejection sentence on B or C is the wrong
-classification. A service-error sentence on A, B, or C is the wrong
-classification.
+`failure.category` on `GET /api/v1/system-status` names the same case.
+`operator_message` repeats `failure.message`. A connection sentence on A or
+C, a timeout sentence on A or B, or a contract sentence on B or C is the
+wrong classification.
 
 ## Preconditions and dependencies
 
@@ -191,7 +191,8 @@ Expected after each of three measured cycles, inside the observation
 window, without restarting `voicestock-pi`:
 
 - `phase` is `idle`;
-- `operator_message` is exactly `El pedido no es una operación válida. Presioná el botón para intentar de nuevo.`;
+- `operator_message` is exactly `El pedido no tiene un formato válido. Presioná el botón para intentar de nuevo.`;
+- `failure.category` is `invalid_contract`;
 - `pending_operation` is null;
 - pending-operation HTTP status is 204;
 - health HTTP status is 200;
@@ -219,6 +220,7 @@ Expected after each of three measured cycles, without restarting
 
 - `phase` is `idle`;
 - `operator_message` is exactly `No se pudo comunicar con la PC. Presioná el botón para intentar de nuevo.`;
+- `failure.category` is `pc_unreachable`;
 - `pending_operation` is null and pending-operation HTTP status is 204;
 - health HTTP status is 200;
 - the page shows that same transport sentence;
@@ -278,8 +280,9 @@ Expected after each of three measured cycles, without restarting
 
 - the hold server printed `ACCEPTED`;
 - `phase` is `idle`;
-- `operator_message` is the transport sentence from scenario B, not the
-  contract-rejection sentence and not the service-error sentence;
+- `operator_message` is exactly `La PC no respondió a tiempo. Presioná el botón para intentar de nuevo.`;
+- `failure.category` is `communication_timeout`, not `pc_unreachable` and
+  not `invalid_contract`;
 - `pending_operation` is null and pending-operation HTTP status is 204;
 - health HTTP status is 200;
 - the page shows the transport sentence;
@@ -320,13 +323,13 @@ SHA-256 of the copy that was actually run.
 1. Scenario A: three measured cycles end `idle` with the contract-rejection
    sentence, `pending_operation` null, and pending-operation HTTP 204.
    The stub was the peer. Groq was not enabled.
-2. Scenario B: three measured cycles end `idle` with the transport
-   sentence, null pending operation, and HTTP 204, while nothing was
-   listening on `192.168.50.2:8000`.
-3. Scenario C: three measured cycles end `idle` with the transport
-   sentence, null pending operation, and HTTP 204, and each cycle has an
-   `ACCEPTED` line from the hold server. The configured Pi timeout is
-   recorded and is shorter than `HOLD_SECONDS`.
+2. Scenario B: three measured cycles end `idle` with the connection
+   sentence and `pc_unreachable`, null pending operation, and HTTP 204,
+   while nothing was listening on `192.168.50.2:8000`.
+3. Scenario C: three measured cycles end `idle` with the timeout sentence
+   and `communication_timeout`, null pending operation, and HTTP 204, and
+   each cycle has an `ACCEPTED` line from the hold server. The configured
+   Pi timeout is recorded and is shorter than `HOLD_SECONDS`.
 4. No measured error cycle shows a pending operation or a second id.
 5. The Pi process is not restarted between the measured cycles of a
    scenario. Health stays HTTP 200 at the check that records idle.

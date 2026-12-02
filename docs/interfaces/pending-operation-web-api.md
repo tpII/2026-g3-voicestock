@@ -60,6 +60,7 @@ change the phase. `Cache-Control` is `no-store`.
   "headline": "Operación pendiente de confirmación",
   "detail": "",
   "operator_message": null,
+  "failure": null,
   "pending_operation": {
     "operation_id": "op-aaa",
     "recognized_text": "agregar diez unidades de coca cola",
@@ -77,8 +78,26 @@ change the phase. `Cache-Control` is `no-store`.
 | `phase` | `idle`, `recording`, `processing`, or `wait_confirmation`. |
 | `headline` | Primary line for that phase. |
 | `detail` | Secondary line. Empty for `processing` and `wait_confirmation`. |
-| `operator_message` | Why the previous attempt returned to `idle`, or `null`. |
+| `operator_message` | The safe text of `failure`, or `null`. It does not carry provider output, a raw response, or a credential. |
+| `failure` | The last pipeline failure, or `null`. `{ "category", "message" }`. `message` equals `operator_message`. Categories and the codes that produce them are [the operation workflow](../architecture/pending-operation-flow.md#errors). |
 | `pending_operation` | The same object as `GET /api/v1/pending-operation`, or `null`. Present only while `phase` is `wait_confirmation`. |
+
+An idle cycle after a failed attempt looks like this. There is no pending
+operation and no confirm action in the body:
+
+```json
+{
+  "phase": "idle",
+  "headline": "Listo para escuchar",
+  "detail": "Presioná el botón para hablar",
+  "operator_message": "No se pudo leer la grabación. Presioná el botón para intentar de nuevo.",
+  "failure": {
+    "category": "audio_read_failed",
+    "message": "No se pudo leer la grabación. Presioná el botón para intentar de nuevo."
+  },
+  "pending_operation": null
+}
+```
 
 `recognized_text` may be `""`. The page decides whether to show it. This
 endpoint does not fill in a sentence the PC did not send.
@@ -290,8 +309,11 @@ operation. `Cache-Control` is `no-store`.
 `manual`. `movement_id` is present for `confirmed` and null otherwise.
 `reason` is present for `rejected` and null otherwise.
 
-`404` when this id has no terminal row. That is not `no_pending`: the body
-names the requested id.
+`404` when this id has no terminal row yet. That is not `no_pending`, and it
+is not proof that a confirm or cancel failed: the original request may still
+be in transit. The body names the requested id. The page does not treat this
+status as a final outcome; see the
+[pending operation page](pending-operation-web-ui.md#confirm-and-cancel).
 
 ```json
 {

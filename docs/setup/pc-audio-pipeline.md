@@ -31,13 +31,13 @@ responde con `received_audio` y no llama a Groq.
 
 La Raspberry no necesita la clave. El timeout del catálogo
 (`VOICESTOCK_CATALOG_TIMEOUT_SECONDS`, 5 por defecto) es solo de ese GET.
-Los de STT y del modelo siguen en 20. `VOICESTOCK_PC_TIMEOUT`, en la
-Raspberry, es la espera de la solicitud completa. El valor por defecto es
-60 segundos y sigue siendo configurable. HTTPX aplica cada timeout por
-fase (conexión, envío y lectura), así que ninguno de esos valores es un
-plazo absoluto de catálogo más transcripción más modelo. Si una fase de la
-Raspberry vence, el cliente sale con `timeout` y no reintenta. No hay un
-hilo que abandone la llamada y la deje corriendo.
+Los de STT y del modelo siguen en 20 y corren en la PC. `VOICESTOCK_PC_TIMEOUT`
+es otra variable: la usa el cliente de la Raspberry, por defecto 60 segundos,
+y HTTPX la aplica a cada fase de esa solicitud (conexión, envío y lectura).
+No suma el catálogo, la transcripción y el modelo, y no es un plazo absoluto
+de toda la operación. Si una fase de la Raspberry vence, el cliente sale con
+`timeout` y no reintenta. No hay un hilo que abandone la llamada y la deje
+corriendo.
 
 La plantilla sin secretos está en
 `config/pc-audio-pipeline.env.example`. No commitees la clave.

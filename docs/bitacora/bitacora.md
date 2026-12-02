@@ -1733,3 +1733,84 @@ informó 949 pruebas pasadas y una falla ya conocida, ajena a esta feature:
 (`timeout` en lugar de `connection_failed` contra un puerto recién cerrado).
 Esa corrida no es una ejecución de CI publicada. No hay prueba de esta
 feature en la Raspberry Pi ni sobre la base operativa de la placa.
+
+## 2/12/2026
+
+### Clasificación de fallos y recuperación de una confirmación incierta
+
+La rama `feature/fault-handling-recovery` parte de `develop` en `05c32f1`.
+No se abrió un ADR: el ciclo sigue siendo el de ADR-0008, el resultado
+terminal el de ADR-0017 y la página estática la de ADR-0009. Lo que cambia
+es cómo se nombra un fallo y cómo la página reconcilia una respuesta
+perdida. El seguimiento en el navegador guarda solo el id y la acción; no
+es una persistencia nueva de la operación pendiente.
+
+`65a2c72` distingue en la PC `provider_timeout`, `provider_unavailable` y
+`provider_failure` según el tipo de fallo de Groq, sin leer el cuerpo.
+`provider_not_configured` ya existía. El timeout de HTTPX sigue siendo por
+fase. El cliente de la Pi pasó de 10 a 60 segundos (`VOICESTOCK_PC_TIMEOUT`),
+también por fase, y no reintenta. El catálogo sigue en 5 segundos y la
+transcripción y el modelo en 20.
+
+`cea885d` hace que un fallo de captura, transporte, servicio o validación
+vuelva a `IDLE` sin operación pendiente y sin tocar el stock. El último
+fallo queda en memoria, con categoría y mensaje fijos, y se borra al
+empezar otro intento. No hay fase `ERROR` ni reintento automático. La
+confirmación no vence mientras se espera.
+
+`1e6f690` corrige dos clasificaciones de esa primera pasada:
+`provider_not_configured` no es `provider_failed`, y `audio_read_failure`
+no es un error inesperado ni «la respuesta de la PC no se pudo leer».
+`request_encoding_failure` queda fuera del mapa porque el ciclo de audio
+no lo emite.
+
+`35a9f9c` publica `failure` en `GET /api/v1/system-status` y lo muestra en
+la página cuando el ciclo volvió a reposo. Una confirmación con respuesta
+perdida o `outcome_unknown` conserva el `operation_id` y consulta la fila
+de SQLite. Un `404` aislado no se toma como fracaso. El arranque no restaura
+la pendiente ni confirma solo.
+
+`1c0a8bb` corrige el seguimiento: también se recuerda si la acción era
+confirmar o cancelar. Un `404` de una cancelación ya no ofrece reintentar
+la confirmación, y no borra el id cuando la pendiente desapareció. El
+reintento manual usa la misma acción y el mismo id, y solo si esa operación
+sigue pendiente.
+
+`ac4f9ef` saca la frase que daba por resuelta una operación sin fila. Si no
+hay resultado ni pendiente, el aviso dice que el resultado sigue siendo
+incierto. «Dejar de seguir» solo borra el seguimiento local.
+
+La tabla de categorías y mensajes quedó en
+[el flujo de la operación](../architecture/pending-operation-flow.md#errors).
+El contrato HTTP está en
+[la API web](../interfaces/pending-operation-web-api.md) y el de la página en
+[la interfaz](../interfaces/pending-operation-web-ui.md).
+
+### Qué se verificó y qué no
+
+En la máquina de desarrollo, el 2/12:
+
+- después de `65a2c72`, `pytest` informó 967 pruebas pasadas y la falla ya
+  conocida de
+  `tests/integration/test_pi_pc_roundtrip.py::test_refused_connection_is_reported`
+  (`timeout` en lugar de `connection_failed` contra un puerto recién cerrado
+  en Windows);
+- después de `cea885d`, la misma suite informó 983 pasadas y esa misma falla;
+- antes de `1e6f690`, Ruff y
+  `tests/pi/pending_operation/test_flow.py`, `test_failure.py` y
+  `test_response.py`: 46 pasadas;
+- antes de `35a9f9c`, Ruff, 35 pruebas de la API, el ciclo HTTP y la
+  confirmación, y 8 pruebas de `node --test` en
+  `tests/pi/web/operation_recovery.test.cjs`. En un navegador local se vio
+  el aviso de un fallo de grabación sin botón de confirmar, y una
+  confirmación incierta que tras recargar seguía con ambos botones
+  deshabilitados;
+- antes de `1c0a8bb`, las mismas pruebas de Node quedaron en 12, Ruff pasó
+  y `tests/pi/web/test_app.py` dio 5 pasadas;
+- antes de `ac4f9ef`, `node --test` volvió a dar 12 pasadas.
+
+Esas corridas no son CI. El workflow del repositorio no ejecuta las pruebas
+de Node. No hubo prueba física en la Raspberry ni en la PC de la celda, ni
+un recorrido completo de botón a stock. Esa validación queda para otra
+etapa. `TC-FLOW-001` y el criterio de timeout de `TC-E2E-002` se alinearon
+con las categorías y con el timeout por fase; no se ejecutaron.

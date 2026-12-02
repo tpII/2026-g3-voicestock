@@ -6,6 +6,7 @@ import pytest
 
 from pc.interpretation.providers import (
     ProviderError,
+    ProviderFailureKind,
     ProviderRegistry,
     StubProvider,
     default_registry,
@@ -91,6 +92,29 @@ def test_missing_or_unknown_provider_is_not_configured(
     assert result.status == "error"
     assert result.error is not None
     assert result.error.code == ServiceErrorCode.PROVIDER_NOT_CONFIGURED
+
+
+@pytest.mark.parametrize(
+    ("kind", "code"),
+    [
+        (ProviderFailureKind.TIMEOUT, ServiceErrorCode.PROVIDER_TIMEOUT),
+        (ProviderFailureKind.UNAVAILABLE, ServiceErrorCode.PROVIDER_UNAVAILABLE),
+        (ProviderFailureKind.FAILED, ServiceErrorCode.PROVIDER_FAILURE),
+    ],
+)
+def test_provider_kind_selects_the_code_without_reading_the_detail(
+    kind: ProviderFailureKind,
+    code: ServiceErrorCode,
+) -> None:
+    error = ProviderError("interpretation request timed out", kind=kind)
+
+    result = _service_with(RaisingProvider(error)).interpret("arroz")
+
+    assert result.status == "error"
+    assert result.payload is None
+    assert result.error is not None
+    assert result.error.code is code
+    assert result.error.detail == "interpretation request timed out"
 
 
 def test_provider_error_becomes_provider_failure() -> None:

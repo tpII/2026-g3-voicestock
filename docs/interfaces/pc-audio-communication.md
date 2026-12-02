@@ -92,7 +92,7 @@ VOICESTOCK_PC_HOST=0.0.0.0 VOICESTOCK_PC_PORT=8123 voicestock-pc-server
 
 # Raspberry Pi
 export VOICESTOCK_PC_URL=http://192.168.50.2:8123
-export VOICESTOCK_PC_TIMEOUT=10
+export VOICESTOCK_PC_TIMEOUT=60
 voicestock-pi-client --audio grabacion.wav
 ```
 
@@ -210,8 +210,9 @@ What the client does and does not do:
 
 The timeout covers the whole exchange, including transcription and
 interpretation on the PC. With the real handler, two API calls happen before
-the answer: raise `VOICESTOCK_PC_TIMEOUT` if the default 10 seconds are not
-enough.
+the answer. The default `VOICESTOCK_PC_TIMEOUT` is 60 seconds. Raise it if
+a measured call needs longer. The value is not an absolute budget for the
+whole PC operation.
 
 ### Push-to-talk consumer
 

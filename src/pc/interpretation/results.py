@@ -11,6 +11,8 @@ class ServiceErrorCode(StrEnum):
 
     INVALID_INPUT = "invalid_input"
     PROVIDER_NOT_CONFIGURED = "provider_not_configured"
+    PROVIDER_UNAVAILABLE = "provider_unavailable"
+    PROVIDER_TIMEOUT = "provider_timeout"
     PROVIDER_FAILURE = "provider_failure"
     EMPTY_TRANSCRIPTION = "empty_transcription"
     TRANSCRIPTION_FAILURE = "transcription_failure"

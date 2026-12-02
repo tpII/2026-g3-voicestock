@@ -22,8 +22,8 @@ the [product catalog](../interfaces/product-catalog.md). Commands are in the
 - `voicestock-pc-server` uses `VOICESTOCK_AUDIO_PIPELINE=groq` and
   `VOICESTOCK_PI_URL` pointing at that Pi.
 - The PC client timeout on the Pi is long enough for the catalog request
-  plus speech-to-text plus the language model. The default of 10 seconds
-  is not a measured budget.
+  plus speech-to-text plus the language model. The default of 60 seconds
+  is still not a measured absolute budget.
 - Logs from both processes are kept. HTTP status and `ETag` /
   `If-None-Match` are observed on the catalog request, not inferred from
   the spoken result alone.

@@ -3,6 +3,7 @@
 from pc.interpretation.providers import (
     InterpretationProvider,
     ProviderError,
+    ProviderFailureKind,
     ProviderRegistry,
     StubProvider,
     default_registry,
@@ -20,6 +21,7 @@ __all__ = [
     "InterpretationService",
     "InterpretationSettings",
     "ProviderError",
+    "ProviderFailureKind",
     "ProviderRegistry",
     "ServiceError",
     "ServiceErrorCode",

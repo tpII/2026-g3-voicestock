@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol, runtime_checkable
 
+from pi.pending_operation.failure import OperationFailure
 from pi.pending_operation.view import PendingOperationView
 
 
@@ -29,8 +30,9 @@ class OperationCycleStatus:
     """What the operator UI may display for the current phase.
 
     ``pending_operation`` is present only while the phase is
-    ``wait_confirmation``. ``operator_message`` explains the previous attempt
-    when the cycle returned to idle without an operation.
+    ``wait_confirmation``. ``failure`` is the last attempt that returned to
+    idle, and ``operator_message`` repeats ``failure.message`` for callers
+    that already show that text. There is no permanent error phase.
     """
 
     phase: OperationPhase
@@ -38,6 +40,11 @@ class OperationCycleStatus:
     detail: str
     operator_message: str | None
     pending_operation: PendingOperationView | None
+    failure: OperationFailure | None = None
+
+    def __post_init__(self) -> None:
+        if self.failure is not None and self.operator_message != self.failure.message:
+            raise ValueError("operator_message must match the recorded failure")
 
 
 def describe_phase(phase: OperationPhase) -> tuple[str, str]:

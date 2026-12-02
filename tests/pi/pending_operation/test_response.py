@@ -94,6 +94,7 @@ def test_a_transport_failure_is_not_validated() -> None:
     )
 
     assert outcome.kind is OutcomeKind.TRANSPORT_ERROR
+    assert outcome.code == "connection_failed"
     assert "connection_failed" in outcome.detail
     assert outcome.validated_operation is None
     assert validator.calls == 0
@@ -113,6 +114,7 @@ def test_a_service_error_is_not_validated() -> None:
     outcome = interpreter.interpret(envelope)
 
     assert outcome.kind is OutcomeKind.SERVICE_ERROR
+    assert outcome.code == "provider_failure"
     assert "provider_failure" in outcome.detail
     assert validator.calls == 0
 
@@ -148,6 +150,7 @@ def test_an_invalid_contract_is_rejected_after_validation() -> None:
     )
 
     assert outcome.kind is OutcomeKind.CONTRACT_REJECTION
+    assert outcome.code == RejectionReason.UNKNOWN_PRODUCT
     assert outcome.detail.startswith(RejectionReason.UNKNOWN_PRODUCT)
     assert outcome.validated_operation is None
     assert validator.calls == 1

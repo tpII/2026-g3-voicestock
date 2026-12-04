@@ -47,7 +47,8 @@ el [protocolo de medición](measurement-protocol.md).
 
 ## Estado
 
-Campaña: **IN_PROGRESS**.
+Campaña: las cinco ejecuciones están **PASSED**. El cierre documental sigue
+pendiente.
 
 FV-01 tiene un registro **PASSED**:
 [EX-FV-01-20261203-01](executions/EX-FV-01-20261203-01.md).
@@ -57,10 +58,12 @@ FV-03 tiene un registro **PASSED**:
 [EX-FV-03-20261204-01](executions/EX-FV-03-20261204-01.md).
 FV-04 tiene un registro **PASSED**:
 [EX-FV-04-20261204-01](executions/EX-FV-04-20261204-01.md).
-FV-05 no se inició.
-FV-05 sigue **DESIGNED** y no se ejecutó.
-No hay incidencias. La bitácora de este día no se escribió. Los números
-observados quedan en las ejecuciones; no se copian a este archivo.
+FV-05 tiene un registro **PASSED**:
+[EX-FV-05-20261204-01](executions/EX-FV-05-20261204-01.md).
+Los cinco recorridos tienen una ejecución **PASSED**. La revisión de todas
+sigue **NOT_REVIEWED**.
+El cierre documental sigue pendiente: no se escribió la bitácora ni el
+informe final. Los números observados quedan en las ejecuciones.
 
 El comportamiento descrito se leyó en `develop` en
 `3f0e1b764fdc3ef6a66708197ffc25256aaa5e8c`. Al ejecutar, el registro cita el

@@ -3,6 +3,7 @@
 - [EX-FV-02-20261203-01-sqlite.md](EX-FV-02-20261203-01-sqlite.md) — salida de la consulta SQLite aportada por el operador para FV-02. No es una consulta ejecutada al escribir el registro.
 - [EX-FV-03-20261204-01-http-sqlite.md](EX-FV-03-20261204-01-http-sqlite.md) — HTTP y SQLite aportados por el operador para FV-03. No son consultas ejecutadas al escribir el registro.
 - [EX-FV-04-20261204-01-sqlite.md](EX-FV-04-20261204-01-sqlite.md) — SQLite aportado por el operador para FV-04. No es una consulta ejecutada al escribir el registro.
+- [EX-FV-05-20261204-01-http-sqlite.md](EX-FV-05-20261204-01-http-sqlite.md) — HTTP, cierre del proceso y SQLite aportados por el operador para FV-05. No son consultas ejecutadas al escribir el registro.
 
 ## Qué puede commitearse
 

@@ -3,7 +3,8 @@
 Registros de esta campaña:
 
 - [EX-FV-01-20261203-01](EX-FV-01-20261203-01.md) — **PASSED**. FV-01, procedimiento versión 2. Revisión NOT_REVIEWED. Cierra FV-01.
-- [EX-FV-02-20261203-01](EX-FV-02-20261203-01.md) — **PASSED**. FV-02, procedimiento versión 2. Diez confirmaciones de esta sesión. Revisión NOT_REVIEWED. FV-03 no se inició.
+- [EX-FV-02-20261203-01](EX-FV-02-20261203-01.md) — **PASSED**. FV-02, procedimiento versión 2. Diez confirmaciones de esta sesión. Revisión NOT_REVIEWED.
+- [EX-FV-03-20261204-01](EX-FV-03-20261204-01.md) — **PASSED**. FV-03, procedimiento versión 2. Revisión NOT_REVIEWED. Incluye el intento accidental del saludo. FV-04 no se inició.
 
 Un archivo entra en esta carpeta cuando empieza una corrida.
 
@@ -17,6 +18,6 @@ resultado. La corrección es un commit aparte en `tests/final-validation`; la
 ejecución nueva cita ese commit.
 
 El estado de `../README.md` sigue en **NOT_EXECUTED** solo mientras no
-exista un registro. Con FV-01 y FV-02 **PASSED**, y FV-03 sin ejecutar, la
-campaña queda **IN_PROGRESS** y sin bitácora. Los tiempos medidos no se
-escriben en el plan.
+exista un registro. Con FV-01, FV-02 y FV-03 **PASSED**, y FV-04 sin
+ejecutar, la campaña queda **IN_PROGRESS** y sin bitácora. Los tiempos
+medidos no se escriben en el plan.

@@ -1814,3 +1814,63 @@ de Node. No hubo prueba física en la Raspberry ni en la PC de la celda, ni
 un recorrido completo de botón a stock. Esa validación queda para otra
 etapa. `TC-FLOW-001` y el criterio de timeout de `TC-E2E-002` se alinearon
 con las categorías y con el timeout por fase; no se ejecutaron.
+
+## 03/12/2026
+
+### Validación final en el hardware: FV-01 y FV-02
+
+Juan Cruz Ferreira Monteiro ejecutó la campaña de validación final, con la
+Pi, el pulsador, el micrófono y la PC en `groq`. No es la campaña de
+v0.5.0. Esa tiene su propio alcance, sus fallos históricos y su
+[informe](../testing/raspberry-validation/v0.5.0-campaign-report.md). Este
+día no los reescribe ni los corrige hacia atrás.
+
+Se preparó el entorno y una base de campaña separada,
+`final-validation-20261203.sqlite3`. La primera `final-validation.sqlite3`
+se había creado con el reloj de la Pi en 2026-11-05 y no se borró.
+`vcgencmd get_throttled` informó `throttled=0x50005`. Se siguió, y esa
+condición queda como límite para leer los tiempos. La revisión anotada en
+la PC es `tests/final-validation` en
+`59aba23487c154ce4974329ad29e4c318021de43`. El porcelain de la Pi no se
+releyó. No se anotan horarios de inicio ni de fin de la sesión.
+
+[EX-FV-01-20261203-01](../testing/final-validation/executions/EX-FV-01-20261203-01.md)
+quedó **PASSED**: arranque, página en reposo, dirección en la celda y
+salida a Internet, servidor de la PC en `groq`. La revisión sigue
+**NOT_REVIEWED**.
+
+[EX-FV-02-20261203-01](../testing/final-validation/executions/EX-FV-02-20261203-01.md)
+quedó **PASSED**: los diez intentos de voz de esa sesión propusieron y se
+confirmaron. Fueron cinco altas de +2 y cinco bajas de -1. No es una tasa
+general de acierto. A1 no tiene tiempos. El resumen de las nueve mediciones
+está en esa ejecución. La revisión sigue **NOT_REVIEWED**.
+
+## 04/12/2026
+
+### Validación final en el hardware: FV-03, FV-04 y FV-05
+
+Misma base de campaña. No se volvió a medir el entorno ni
+`throttled=0x50005`. No se anotan horarios.
+
+[EX-FV-03-20261204-01](../testing/final-validation/executions/EX-FV-03-20261204-01.md)
+quedó **PASSED**. La cancelación planificada y los pedidos no usables no
+movieron stock. En el paso del saludo hubo un intento accidental: se
+canceló y después se repitió «Hola, ¿cómo estás?». El corte inducido de
+`voicestock-pc-server` dejó `pc_unreachable`. El reintento confirmado llevó
+la Coca-Cola Zero de 22 a 24. La revisión sigue **NOT_REVIEWED**.
+
+[EX-FV-04-20261204-01](../testing/final-validation/executions/EX-FV-04-20261204-01.md)
+quedó **PASSED**. Una carga manual pasó la yerba de 18 a 19, con el
+movimiento 102. No hubo una lectura de stock entre preparar y confirmar.
+Las dos gaseosas siguieron en 25 y 24. La revisión sigue **NOT_REVIEWED**.
+
+[EX-FV-05-20261204-01](../testing/final-validation/executions/EX-FV-05-20261204-01.md)
+quedó **PASSED**. Había una propuesta de voz pendiente. Se detuvo solo
+`voicestock-pi` con Ctrl+C y se volvió a arrancar. La página quedó en
+reposo, el stock en 25 / 24 / 19 y los movimientos en 102. El id abandonado
+no tiene movimiento ni resultado. El código de salida no se midió. La
+revisión sigue **NOT_REVIEWED**.
+
+El [informe](../testing/final-validation/informe.md) cita estas cinco
+ejecuciones. No decide una release. La revisión formal de las fichas sigue
+abierta.

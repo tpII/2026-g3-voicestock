@@ -162,9 +162,10 @@ VOICESTOCK_WEB_PORT=8123 \
 Con `voicestock-pi`, la página queda en el mismo proceso. En la Raspberry Pi
 escucha en `192.168.50.1:8000`. Desde la PC: `http://192.168.50.1:8000/`.
 Esas direcciones son las de la red Wi-Fi aislada; el procedimiento está en
-la [guía de red local](docs/setup/local-network.md). La validación física de
-esa red sigue pendiente. El plan para hacerla, todavía sin ejecuciones, está
-en la [campaña de validación de la Raspberry Pi](docs/testing/raspberry-validation/README.md).
+la [guía de red local](docs/setup/local-network.md). La campaña de hardware de
+v0.5.0 quedó cerrada como antecedente. El plan de la validación final, con el
+pipeline real y todavía sin ejecuciones, está en
+[validación final](docs/testing/final-validation/README.md).
 
 `voicestock-pi-web` sigue disponible para abrir la página sin el ciclo. En
 ese caso `GET /health` responde y el API dice que la aplicación no está
@@ -207,7 +208,9 @@ El ciclo implementado envía el WAV a la PC. Por defecto el servidor responde
 con el stub de diagnóstico. Con `VOICESTOCK_AUDIO_PIPELINE=groq` transcribe e
 interpreta el WAV y devuelve un contrato versión 1. Confirmar esa operación
 persiste el resultado y, si corresponde, el stock. No hay una ejecución
-registrada de ese recorrido completo en la Raspberry Pi.
+registrada de ese recorrido completo en la Raspberry Pi. El procedimiento
+para hacerla está en la
+[validación final](docs/testing/final-validation/README.md).
 
 - [Pipeline de audio en la PC](docs/setup/pc-audio-pipeline.md)
 - [Integración de captura e interpretación](docs/architecture/audio-interpretation-integration.md)
@@ -261,6 +264,7 @@ registrada de ese recorrido completo en la Raspberry Pi.
 - [Validación de la integración del catálogo](docs/testing/product-catalog-integration.md)
 - [Bitácora](docs/bitacora/bitacora.md)
 - [Campaña de validación de la Raspberry Pi](docs/testing/raspberry-validation/README.md)
+- [Validación final con hardware y pipeline Groq](docs/testing/final-validation/README.md)
 
 ## Licencia
 

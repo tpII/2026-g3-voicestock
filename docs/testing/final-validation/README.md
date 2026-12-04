@@ -55,8 +55,10 @@ FV-02 tiene un registro **PASSED**:
 [EX-FV-02-20261203-01](executions/EX-FV-02-20261203-01.md).
 FV-03 tiene un registro **PASSED**:
 [EX-FV-03-20261204-01](executions/EX-FV-03-20261204-01.md).
-FV-04 no se inició.
-FV-04 y FV-05 siguen **DESIGNED** y no se ejecutaron.
+FV-04 tiene un registro **PASSED**:
+[EX-FV-04-20261204-01](executions/EX-FV-04-20261204-01.md).
+FV-05 no se inició.
+FV-05 sigue **DESIGNED** y no se ejecutó.
 No hay incidencias. La bitácora de este día no se escribió. Los números
 observados quedan en las ejecuciones; no se copian a este archivo.
 

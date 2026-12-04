@@ -1,8 +1,9 @@
 # Validación final de VoiceStock
 
 Plan para demostrar el prototipo con el hardware real y el pipeline de voz
-que está en `develop`. Este directorio es la especificación. No contiene
-resultados: ninguna ejecución física se hizo al escribirlo.
+que está en `develop`. Este directorio es la especificación. Al escribirla
+no había ninguna ejecución física. Los resultados están en `executions/` y
+el cierre documental en el [informe](informe.md).
 
 La campaña de la Raspberry Pi en
 [raspberry-validation](../raspberry-validation/README.md) es el antecedente de
@@ -47,23 +48,21 @@ el [protocolo de medición](measurement-protocol.md).
 
 ## Estado
 
-Campaña: las cinco ejecuciones están **PASSED**. El cierre documental sigue
-pendiente.
+Ejecuciones: FV-01 a FV-05 están **PASSED**. La revisión formal de cada
+ficha sigue **NOT_REVIEWED**.
 
-FV-01 tiene un registro **PASSED**:
-[EX-FV-01-20261203-01](executions/EX-FV-01-20261203-01.md).
-FV-02 tiene un registro **PASSED**:
-[EX-FV-02-20261203-01](executions/EX-FV-02-20261203-01.md).
-FV-03 tiene un registro **PASSED**:
-[EX-FV-03-20261204-01](executions/EX-FV-03-20261204-01.md).
-FV-04 tiene un registro **PASSED**:
-[EX-FV-04-20261204-01](executions/EX-FV-04-20261204-01.md).
-FV-05 tiene un registro **PASSED**:
-[EX-FV-05-20261204-01](executions/EX-FV-05-20261204-01.md).
-Los cinco recorridos tienen una ejecución **PASSED**. La revisión de todas
-sigue **NOT_REVIEWED**.
-El cierre documental sigue pendiente: no se escribió la bitácora ni el
-informe final. Los números observados quedan en las ejecuciones.
+Cierre documental: escrito en el [informe](informe.md) y en la bitácora del
+3 y del 4 de diciembre de 2026. Los números quedan en las ejecuciones.
+
+Release: este cierre no decide publicar una versión ni crea una etiqueta.
+
+| Id | Resultado | Ejecución |
+| --- | --- | --- |
+| FV-01 | **PASSED** | [EX-FV-01-20261203-01](executions/EX-FV-01-20261203-01.md) |
+| FV-02 | **PASSED** | [EX-FV-02-20261203-01](executions/EX-FV-02-20261203-01.md) |
+| FV-03 | **PASSED** | [EX-FV-03-20261204-01](executions/EX-FV-03-20261204-01.md) |
+| FV-04 | **PASSED** | [EX-FV-04-20261204-01](executions/EX-FV-04-20261204-01.md) |
+| FV-05 | **PASSED** | [EX-FV-05-20261204-01](executions/EX-FV-05-20261204-01.md) |
 
 El comportamiento descrito se leyó en `develop` en
 `3f0e1b764fdc3ef6a66708197ffc25256aaa5e8c`. Al ejecutar, el registro cita el

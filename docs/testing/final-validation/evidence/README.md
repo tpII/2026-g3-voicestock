@@ -1,6 +1,6 @@
 # Evidencia
 
-En este directorio todavía no hay archivos de una corrida.
+- [EX-FV-02-20261203-01-sqlite.md](EX-FV-02-20261203-01-sqlite.md) — salida de la consulta SQLite aportada por el operador para FV-02. No es una consulta ejecutada al escribir el registro.
 
 ## Qué puede commitearse
 

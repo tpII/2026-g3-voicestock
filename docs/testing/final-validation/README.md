@@ -51,11 +51,12 @@ Campaña: **IN_PROGRESS**.
 
 FV-01 tiene un registro **PASSED**:
 [EX-FV-01-20261203-01](executions/EX-FV-01-20261203-01.md).
-FV-02 no se inició.
-FV-02, FV-03, FV-04 y FV-05 siguen **DESIGNED** y no se ejecutaron.
-No hay incidencias ni mediciones de tiempo. La bitácora de este día no se
-escribió. Un resumen con números se escribe solo cuando existan registros
-cerrados en `executions/`.
+FV-02 tiene un registro **PASSED**:
+[EX-FV-02-20261203-01](executions/EX-FV-02-20261203-01.md).
+FV-03 no se inició.
+FV-03, FV-04 y FV-05 siguen **DESIGNED** y no se ejecutaron.
+No hay incidencias. La bitácora de este día no se escribió. Los números
+observados quedan en las ejecuciones; no se copian a este archivo.
 
 El comportamiento descrito se leyó en `develop` en
 `3f0e1b764fdc3ef6a66708197ffc25256aaa5e8c`. Al ejecutar, el registro cita el

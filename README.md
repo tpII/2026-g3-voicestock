@@ -215,7 +215,7 @@ para hacerla está en la
 - [Pipeline de audio en la PC](docs/setup/pc-audio-pipeline.md)
 - [Integración de captura e interpretación](docs/architecture/audio-interpretation-integration.md)
 - [Evaluación de Speech-to-Text](docs/research/speech-to-text-engine-evaluation.md)
-- [ADR-0005](docs/decisions/0005-use-whisper-small-q5-for-offline-stt.md)
+- [ADR-0018: transcripción en la PC](docs/decisions/0018-transcribe-speech-on-the-pc-through-groq.md), que reemplaza a [ADR-0005](docs/decisions/0005-use-whisper-small-q5-for-offline-stt.md)
 
 ## Documentación
 
@@ -225,7 +225,8 @@ para hacerla está en la
 - [Benchmark audio → STT → LLM → JSON](docs/testing/audio-stt-llm-benchmark.md)
 - [Prueba de prompts con STT en Raspberry por SSH](docs/testing/raspberry-stt-ssh.md)
 - [Interfaz pública de Speech-to-Text](docs/interfaces/speech-to-text.md)
-- [ADR-0005: Whisper Small Q5 pendiente de validación en Pi](docs/decisions/0005-use-whisper-small-q5-for-offline-stt.md)
+- [ADR-0005: Whisper Small Q5 reemplazado por ADR-0018](docs/decisions/0005-use-whisper-small-q5-for-offline-stt.md)
+- [ADR-0018: transcripción en la PC con Groq Whisper](docs/decisions/0018-transcribe-speech-on-the-pc-through-groq.md)
 - [Integración de captura, STT e interpretación](docs/architecture/audio-interpretation-integration.md)
 - [Ciclo de operación en la Raspberry Pi](docs/architecture/pending-operation-flow.md)
 - [Confirmación de una operación](docs/interfaces/operation-confirmation.md)
